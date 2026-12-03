@@ -411,6 +411,16 @@ class StudioController
                     $old=$previous->get($key);
                     if($old){
                         $asset['id']=$old->id;
+                        // A stable character identity must not drift when
+                        // regenerating a storyboard for the same project.
+                        // Existing reference media retain their matching
+                        // descriptions, and existing voice settings stay fixed.
+                        if(($asset['type']==='character'||!empty($old->file_path)||
+                            ($old->image_task_id&&$old->image_status==='generating')) &&
+                            trim((string)$old->description)!=='')
+                            $asset['description']=$old->description;
+                        if($asset['type']==='character'&&trim((string)$old->voice_description)!=='')
+                            $asset['voice_description']=$old->voice_description;
                         $asset['frame_ratio']=$old->frame_ratio??'inherit';
                         $asset['is_archived']=(bool)($old->is_archived??false);
                         $asset['prompt_override']=(bool)($old->prompt_override??false);
