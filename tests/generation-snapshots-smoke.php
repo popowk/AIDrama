@@ -42,6 +42,10 @@ try {
         'prompt'=>'原来保存的分镜提示词',
         'created_at'=>now(),'updated_at'=>now(),
     ]);
+    DB::table('shot_prompt_results')->insert([
+        'shot_id'=>$oldShot,'target'=>'kling','fingerprint'=>str_repeat('b',64),
+        'prompt'=>'上次已生成的可灵提示词','created_at'=>now(),'updated_at'=>now(),
+    ]);
     $oldAsset=DB::table('assets')->insertGetId([
         'project_id'=>$id,'type'=>'character','name'=>'悟空',
         'description'=>'原来的悟空人物设定',
@@ -108,6 +112,10 @@ try {
         'restoring old version creates a new current-version backup');
     assertSnapshot(DB::table('shots')->where('id',$oldShot)->value('prompt')===
         '原来保存的分镜提示词','old shot ID and handwritten prompt restored');
+    $restoredPrompt=DB::table('shot_prompt_results')->where('shot_id',$oldShot)->where('target','kling')->first();
+    assertSnapshot($restoredPrompt&&$restoredPrompt->prompt==='上次已生成的可灵提示词'&&
+        $restoredPrompt->fingerprint===str_repeat('b',64)&&$restoredPrompt->claim_token===null,
+        'saved platform prompts are restored without reviving generation claims');
     $asset=DB::table('assets')->where('id',$oldAsset)->first();
     assertSnapshot($asset&&$asset->file_path===$file && (bool)$asset->prompt_override &&
         $asset->prompt==='人工修改的角色提示词' &&
