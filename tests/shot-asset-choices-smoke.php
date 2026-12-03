@@ -188,7 +188,12 @@ try {
     assertChoices(!str_contains($modelPrompt,'固定金色头箍和红色披风') &&
         !str_contains($modelPrompt,'清亮略带俏皮的男声'),
         'unchecked character facts do not leak into adapted prompt request');
-    $builder->generate($project,$shot,'kling',[$assetIds['悟空']]);
+    $fixedOutput=$builder->generate($project,$shot,'kling',[$assetIds['悟空']]);
+    assertChoices(str_contains($fixedOutput,'固定金色头箍和红色披风') &&
+        str_contains($fixedOutput,'清亮略带俏皮的男声') &&
+        !str_contains($output['prompt'],'固定金色头箍和红色披风') &&
+        !str_contains($output['prompt'],'清亮略带俏皮的男声'),
+        'final copied prompt preserves selected facts even when mocked model omits them');
     assertChoices($calls===3&&str_contains($modelPrompt,'固定金色头箍和红色披风')&&
         str_contains($modelPrompt,'清亮略带俏皮的男声'),
         'selected canonical asset facts reach the actual text-model request');
