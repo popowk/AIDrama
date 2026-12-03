@@ -2,7 +2,7 @@
 @section('title',$project->name)
 @section('content')
 <div class="headline"><div><a class="breadcrumb" href="{{ route('home') }}">← 返回项目</a><h1>{{ $project->name }}</h1><p class="muted">{{ $project->style }} · {{ \App\Services\FrameProfile::label($project->frame_ratio??'landscape') }} · 每镜最长 {{ $project->shot_limit }} 秒 · {{ ['draft'=>'待生成','generating'=>'生成中','ready'=>'已生成','error'=>'上次生成失败'][$project->status]??$project->status }}
-@if($project->detected_mode) · 已识别：{{ $project->detected_mode==='talking'?'纯口播':'文案＋口播' }}@endif</p></div><a class="button outline" href="{{ route('project.export',$project->id) }}">导出项目 JSON</a></div>
+@if($project->detected_mode) · 已识别：{{ $project->detected_mode==='talking'?'纯口播':'文案＋口播' }}@endif</p></div><div class="button-row"><a class="button outline" href="{{ route('project.export',$project->id) }}">导出 JSON</a><a class="button outline" href="{{ route('project.backup',$project->id) }}">完整备份 ZIP</a></div></div>
 <div class="project-grid">
 <section class="panel" id="script-editor"><div class="section-heading"><h2>01 / 剧本和生成参数</h2></div>
 <form method="post" id="project-save-form" action="{{ route('project.update',$project->id) }}" class="form-stack">@csrf
