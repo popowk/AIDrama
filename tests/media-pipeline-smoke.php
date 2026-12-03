@@ -220,6 +220,28 @@ assertMedia($ambiguous->getStatusCode()===202,'HTTP 524 is uncertain and recover
 $unknownTask=DB::table('assets')->where('id',$uncertain)->first();
 assertMedia($unknownTask->image_status==='generating'&&$unknownTask->image_task_id!==null,
     '524 retains durable image task ID');
+// A mode switch must not erase an uncertain task ID, even after the
+// local reconciliation deadline marked it missing.
+$originalMode=DB::table('settings')->where('key','ai.image.delivery')->value('value');
+DB::table('settings')->where('key','ai.image.delivery')->update(['value'=>'openai_sync']);
+$noSync=new class extends ImageEngine {
+    public function generate(object $project,object $asset):array {
+        throw new RuntimeException('Unexpected synchronous generation for unresolved async task');
+    }
+};
+$runningSwitch=$controller->generate($id,$uncertain,$noSync);
+assertMedia($runningSwitch->getStatusCode()===202 && $lostSubmits===1,
+    'switching delivery mode while generating does not start a new job');
+DB::table('assets')->where('id',$uncertain)->update([
+    'image_status'=>'error','image_remote_status'=>'missing',
+]);
+$missingSwitch=$controller->generate($id,$uncertain,$noSync);
+$reconciled=DB::table('assets')->where('id',$uncertain)->first();
+assertMedia($missingSwitch->getStatusCode()===202 &&
+    $reconciled->image_status==='generating' &&
+    $reconciled->image_task_id===$unknownTask->image_task_id && $lostSubmits===1,
+    'switching delivery mode after an unknown outcome preserves original remote task');
+DB::table('settings')->where('key','ai.image.delivery')->update(['value'=>$originalMode]);
 DB::table('assets')->where('id',$uncertain)->update(['image_poll_after'=>now()->subSecond()]);
 $recovered=$controller->status($id,$uncertain)->getData(true);
 assertMedia($recovered['status']==='ready'&&$lostSubmits===1,'recover 524 via task lookup without duplicate paid submission');

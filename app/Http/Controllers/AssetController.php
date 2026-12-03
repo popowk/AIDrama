@@ -185,16 +185,6 @@ class AssetController
             (string)$record->description,$record->source_kind))
             return response()->json(['error'=>'Logo、客户产品及具体型号必须上传真实参考图，不能 AI 生成'],422);
 
-        $mode=DB::table('settings')->where('key','ai.image.delivery')->value('value');
-        // The user-selected chatgpt2api 3.x task protocol is the default;
-        // generic OpenAI-compatible image APIs can opt into legacy sync mode.
-        if($mode==='openai_sync')return $this->generateSync($id,$asset,$project,$record,$engine);
-
-        $tasks=app(ChatgptImageTasks::class);
-        try {$tasks->config();}
-        catch(\Throwable $e) {
-            return response()->json(['status'=>'error','error'=>$this->imageError($id,$asset,$e)],422);
-        }
         if($record->image_status==='generating')
             return response()->json(['status'=>'generating','message'=>'已存在图片生成任务；正在查询原任务，不会重复计费'],202);
 
@@ -210,11 +200,25 @@ class AssetController
         if($record->image_task_id && $record->image_remote_status!=='failed'
             && !$previousCompleted) {
             DB::table('assets')->where('id',$asset)->where('project_id',$id)
-                ->where('image_task_id',$record->image_task_id)->update([
+                ->where('image_task_id',$record->image_task_id)
+                ->where('image_status',$record->image_status)
+                ->where('image_remote_status',$record->image_remote_status)->update([
                     'image_status'=>'generating','image_poll_after'=>null,
                     'image_error'=>null,'updated_at'=>now(),
                 ]);
             return response()->json(['status'=>'generating','message'=>'继续查询上次任务，不会创建新任务'],202);
+        }
+
+        // Reconcile an outstanding task before choosing the protocol for a new job.
+        $mode=DB::table('settings')->where('key','ai.image.delivery')->value('value');
+        // The user-selected chatgpt2api 3.x task protocol is the default;
+        // generic OpenAI-compatible image APIs can opt into legacy sync mode.
+        if($mode==='openai_sync')return $this->generateSync($id,$asset,$project,$record,$engine);
+
+        $tasks=app(ChatgptImageTasks::class);
+        try {$tasks->config();}
+        catch(\Throwable $e) {
+            return response()->json(['status'=>'error','error'=>$this->imageError($id,$asset,$e)],422);
         }
 
         $taskId='aidrama-'.bin2hex(random_bytes(16));
@@ -270,6 +274,10 @@ class AssetController
     private function generateSync(int $id,int $asset,object $project,object $record,ImageEngine $engine)
     {
         $claimed=DB::table('assets')->where('id',$asset)->where('project_id',$id)
+            ->where('image_status',$record->image_status)
+            ->where('image_task_id',$record->image_task_id)
+            ->where('image_remote_status',$record->image_remote_status)
+            ->where('source_kind','generate')->where('is_archived',false)
             ->where('image_status','!=','generating')->update([
                 'image_status'=>'generating','image_started_at'=>now(),
                 'image_task_id'=>null,'image_remote_status'=>null,
