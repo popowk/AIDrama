@@ -140,6 +140,46 @@ try {
         count(\App\Services\ShotPromptResults::forShots([$shotId])[$shotId]??[])===2,
         'platform-specific results are saved separately');
 
+    // The download is a local export, not another paid model request.
+    $imagePath='projects/'.$projectId.'/assets/'.bin2hex(random_bytes(16)).'.png';
+    $bytes=base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/4p8AAAAASUVORK5CYII=');
+    \Illuminate\Support\Facades\Storage::disk('local')->put($imagePath,$bytes);
+    $zipPath=null;
+    try{
+        $base=['project_id'=>$projectId,'type'=>'prop','description'=>'参考道具',
+            'source_kind'=>'generate','image_status'=>'ready','created_at'=>now(),'updated_at'=>now()];
+        $selectedId=DB::table('assets')->insertGetId($base+['name'=>'手电/参考','file_path'=>$imagePath]);
+        $unselectedId=DB::table('assets')->insertGetId($base+['name'=>'未选择','file_path'=>$imagePath]);
+        $missingId=DB::table('assets')->insertGetId($base+['name'=>'缺图道具']);
+        $archivedId=DB::table('assets')->insertGetId($base+['name'=>'已折叠','file_path'=>$imagePath,'is_archived'=>true]);
+        \App\Services\ShotAssetSelection::save($projectId,$shotId,[$selectedId,$missingId,$archivedId]);
+        $current=DB::table('shots')->where('id',$shotId)->first();
+        $beforeCalls=$fake->calls;
+        $adapted=\App\Services\ShotPromptResults::generate($fake,$project,$current,'kling',[$selectedId,$missingId]);
+        $response=$controller->downloadShotMaterials($projectId,$shotId,combinedRequest(['target'=>'kling']),$fake);
+        $zipPath=$response->getFile()->getPathname();
+        $zip=new \ZipArchive();
+        assertCombined($response->getStatusCode()===200 && $zip->open($zipPath)===true,
+            'authenticated shot export creates a valid ZIP');
+        $notes=$zip->getFromName('素材说明.txt');
+        assertCombined($zip->getFromName('提示词.txt')===$adapted['prompt'] &&
+            $zip->getFromName('参考图/道具/'.$selectedId.'-手电_参考.png')===$bytes &&
+            $zip->numFiles===3 && str_contains($notes,'缺图道具：缺少参考原图') &&
+            !str_contains($notes,'未选择') && !str_contains($notes,'已折叠'),
+            'package contains exact selected original, saved prompt and missing-image note only');
+        $zip->close();
+        assertCombined($fake->calls===$beforeCalls+1,'downloading material package does not call text model');
+        DB::table('shots')->where('id',$shotId)->update(['duration_seconds'=>10]);
+        $staleRejected=false;
+        try{$controller->downloadShotMaterials($projectId,$shotId,combinedRequest(['target'=>'kling']),$fake);}
+        catch(\Symfony\Component\HttpKernel\Exception\HttpException $e){$staleRejected=$e->getStatusCode()===409;}
+        assertCombined($staleRejected && $fake->calls===$beforeCalls+1,
+            'stale prompt is rejected without another model call');
+    }finally{
+        if($zipPath&&is_file($zipPath))unlink($zipPath);
+        \Illuminate\Support\Facades\Storage::disk('local')->delete($imagePath);
+    }
+
     $silentRes=$controller->saveShot(combinedRequest([
         'title'=>'空镜','shot_content'=>'监控画面：镜头缓缓扫过公路。',
         'duration_seconds'=>4,
