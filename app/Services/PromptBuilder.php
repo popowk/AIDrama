@@ -54,6 +54,22 @@ class PromptBuilder
         return trim($rules."\n\n".$body);
     }
 
+    /** Hash the effective model input, not the display text or timestamps. */
+    public function fingerprint(object $project,object $shot,string $target,?array $assetIds=null):string
+    {
+        $settings=DB::table('settings')->whereIn('key',[
+            'ai.text.api_key','ai.api_key','ai.text.api_base','ai.api_base','ai.text.model','ai.model',
+        ])->pluck('value','key');
+        return hash('sha256',json_encode([
+            hash_file('sha256',__FILE__),$target,
+            $this->build($project,$shot,$target,$assetIds),
+            ShotAssetSelection::promptContext($project,$shot,$assetIds),
+            (string)($settings['ai.text.api_base']??$settings['ai.api_base']??'https://api.openai.com/v1'),
+            (string)($settings['ai.text.model']??$settings['ai.model']??''),
+            hash('sha256',(string)($settings['ai.text.api_key']??$settings['ai.api_key']??'')),
+        ],JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE|JSON_THROW_ON_ERROR));
+    }
+
     /** Actual model-assisted prompt writing (not a local template return). */
     public function generate(object $project,object $shot,string $target,?array $assetIds=null):string
     {
