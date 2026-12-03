@@ -24,7 +24,7 @@ class StoryboardEngine
         $this->existingAssets=[];
         foreach($assets as $asset){
             if(!in_array($asset->type,['character','scene','prop'],true))continue;
-            $item=['type'=>$asset->type,'name'=>$asset->name,
+            $item=['id'=>(int)($asset->id??0),'type'=>$asset->type,'name'=>$asset->name,
                 'description'=>mb_substr((string)$asset->description,0,500)];
             if($asset->type==='character'&&trim((string)($asset->voice_description??''))!=='')
                 $item['voice_description']=mb_substr((string)$asset->voice_description,0,240);
@@ -77,16 +77,16 @@ class StoryboardEngine
           "短视频分镜除了 scene，还要给出 camera_setup（机位/景别，如中景或特写）、characters（镜头中实际出现的角色数组）、time_anchor（时间段，如白天/夜晚）、cut_required（必须切镜的布尔值）。相同场景但镜头景别不同、人物缺乏连续位置、时间发生跳跃、动作需要专门切镜时 cut_required=true。不要为了合并而捏造连续性。\n".
           "镜头字段 asset_names：引用本次返回的 assets 数组中的名称列表；按 AI 判断列出本镜实际出镜的人物、场景和道具，不因同品牌就加入没出镜的包装或 Logo；可以是空数组。\n".
           "镜头可选字段 scene：连续地点布景的固定名称；同场景多个镜头使用完全一致的 scene。对白允许多个说话人，dialogue 同一字段逐行标注‘人物：台词’，不得更改顺序。\n".
-          "角色、场景和道具字段：type (character|scene|prop), name, description, voice_description, source_kind (upload|generate)。同一身份及造型使用同一个命名资产，description 保存该资产的固定外观；人物 voice_description 保存稳定的声音特征。不同镜头按实际需要引用同一资产，不重复创建同一人物。".
+          "角色、场景和道具字段：type (character|scene|prop), name, description, voice_description, source_kind (upload|generate), existing_asset_id（已有同一身份及造型时填提供的数字 ID，否则填 null）。同一身份及造型使用同一个命名资产，description 保存该资产的固定外观；人物 voice_description 保存稳定的声音特征。不同镜头按实际需要引用同一资产，不重复创建同一人物。".
           "Logo、品牌标识、真实产品和具体型号/包装等 source_kind 必须是 upload，并独立列入资产；其他可生成的人物、非品牌场景与道具为 generate。\n".
           "仅输出 JSON：".
           '{"script_mode":"talking|mixed","shots":[{"title":"镜头","scene":"场景名","camera_setup":"中景","characters":["悟空","八戒"],"time_anchor":"白天","cut_required":false,"asset_names":["悟空","大棚"],"visual":"画面动作","dialogue":"悟空：台词\\n八戒：台词","action_before":"必须先做的动作或空","on_screen_text":"画面文案或空","delivery":"on_camera|conversation|voiceover|none","estimated_seconds":8}],'.
-          '"assets":[{"type":"character|scene|prop","name":"名称","description":"外观","voice_description":"人物声音","source_kind":"upload|generate"}]}'.
+          '"assets":[{"type":"character|scene|prop","name":"名称","description":"外观","voice_description":"人物声音","source_kind":"upload|generate","existing_asset_id":null}]}'.
           "\n台词和动作按发生顺序，禁止添加剧本中未出现的角色，不要遗漏原稿。\n剧本：\n".$script;
         if($this->existingAssets!==[])
             $prompt.="\n项目已有的资产设定（只引用当前剧本确实需要的资产，不要为了复用而改变原剧本）：\n".
                 json_encode($this->existingAssets,JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE).
-                "\n同一人物和造型沿用已有资产名称及固定外观、声音；原稿明确要求不同造型时可新建具名变体。";
+                "\n同一人物和造型沿用已有资产名称、existing_asset_id 及固定外观、声音；不同造型、不同场景、不同型号或无法确定同一身份时 existing_asset_id 必须为 null。镜头 asset_names 仍使用本次 assets 中的名称，不得凭空编造 ID。";
         $res=Http::withToken($apiKey)->acceptJson()->asJson()
             ->withoutRedirecting()->withOptions($transport)->connectTimeout(15)->timeout(145)
             ->retry(2,2000,static function($exception): bool {
@@ -290,6 +290,7 @@ class StoryboardEngine
             $source=AssetOrigin::needsUpload($type,$name,$desc,$hint)?'upload':'generate';
             $result[]=['type'=>$type,'name'=>$name,'description'=>$desc,
                 'source_kind'=>$source,'image_status'=>'pending','frame_ratio'=>'inherit',
+                'existing_asset_id'=>filter_var($asset['existing_asset_id']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]])?:null,
                 'voice_description'=>$type==='character'?(string)($asset['voice_description']??''):null,
                 'prompt'=>"{$style}，".($type==='character'?'人物三视图：正面、左侧面、背面，白色背景，完整全身，角色一致性。':($type==='scene'?'环境概念图，广角建立镜头，无人物：':'道具设计图，清晰产品细节：')).$name.'。'.$desc];
         }

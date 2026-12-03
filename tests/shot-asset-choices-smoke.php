@@ -230,7 +230,8 @@ try {
             'request_style'=>'3D国风动画','request_shot_limit'=>15,
             'created_at'=>now(),'updated_at'=>now(),
         ]);
-        $engine=new class extends \App\Services\StoryboardEngine {
+        $engine=new class($fixedId) extends \App\Services\StoryboardEngine {
+            public function __construct(private int $fixedId){}
             public function generate(string $script,string $style,int $limit):array {
                 return [
                     'script_mode'=>'mixed',
@@ -239,17 +240,23 @@ try {
                             'dialogue'=>'悟空：看好了。','action_before'=>'',
                             'delivery'=>'conversation','duration_seconds'=>7,
                             'on_screen_text'=>'','prompt'=>'模型镜头提示词',
-                            'asset_names'=>['悟空','中维AOV太阳能球机']],
+                            'asset_names'=>['孙悟空','中维AOV太阳能球机']],
                         ['title'=>'空镜头','visual'=>'树影晃动','dialogue'=>'',
                             'action_before'=>'','delivery'=>'none','duration_seconds'=>4,
                             'on_screen_text'=>'','prompt'=>'模型空镜提示词',
                             'asset_names'=>[]],
                     ],
                     'assets'=>[
-                        ['type'=>'character','name'=>'悟空','description'=>'人物',
+                        ['type'=>'character','name'=>'孙悟空','existing_asset_id'=>$this->fixedId,'description'=>'人物',
                             'source_kind'=>'generate','image_status'=>'pending',
                             'frame_ratio'=>'inherit','voice_description'=>'男声','prompt'=>'人物参考'],
-                        ['type'=>'prop','name'=>'中维AOV太阳能球机','description'=>'产品',
+                        ['type'=>'character','name'=>'悟空','existing_asset_id'=>$this->fixedId,
+                            'description'=>'重复称呼','source_kind'=>'generate','image_status'=>'pending',
+                            'frame_ratio'=>'inherit','voice_description'=>'男声','prompt'=>'重复人物参考'],
+                        ['type'=>'character','name'=>'悟空老年造型','existing_asset_id'=>$this->fixedId,
+                            'description'=>'不同年龄造型','source_kind'=>'generate','image_status'=>'pending',
+                            'frame_ratio'=>'inherit','voice_description'=>'老年男声','prompt'=>'不同造型'],
+                        ['type'=>'prop','name'=>'中维AOV太阳能球机','existing_asset_id'=>$this->fixedId,'description'=>'产品',
                             'source_kind'=>'upload','image_status'=>'pending',
                             'frame_ratio'=>'inherit','voice_description'=>null,'prompt'=>'设备参考'],
                         ['type'=>'prop','name'=>'无关包装盒','description'=>'未出镜',
@@ -270,6 +277,11 @@ try {
             $fixedAsset->description==='原设定：金色头箍' &&
             $fixedAsset->voice_description==='原设定：清亮男声',
             'regeneration preserves established character ID, visual and voice facts');
+        assertChoices(!$createdAssets->firstWhere('name','孙悟空') &&
+            $createdAssets->where('name','悟空')->count()===1 &&
+            (int)$createdAssets->firstWhere('name','悟空老年造型')->id!==$fixedId &&
+            (int)$createdAssets->firstWhere('name','中维AOV太阳能球机')->id!==$fixedId,
+            'alias deduplicates without merging variants or product identities');
         $shotSelections=ShotAssetSelection::forProject($generatedId,$createdShots,$createdAssets);
         assertChoices($createdShots->count()===2 &&
             $shotSelections[(string)$createdShots[0]->id]['mode']==='ai' &&
