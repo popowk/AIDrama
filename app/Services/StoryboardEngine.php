@@ -17,6 +17,22 @@ class StoryboardEngine
         $this->frameRatio=in_array($ratio,['landscape','portrait'],true)?$ratio:'landscape';
         $this->stylePreset=array_key_exists($stylePreset,CreativeLibrary::styles())?$stylePreset:'custom';
     }
+    private array $existingAssets=[];
+
+    public function setExistingAssets(iterable $assets):void
+    {
+        $this->existingAssets=[];
+        foreach($assets as $asset){
+            if(!in_array($asset->type,['character','scene','prop'],true))continue;
+            $item=['type'=>$asset->type,'name'=>$asset->name,
+                'description'=>mb_substr((string)$asset->description,0,500)];
+            if($asset->type==='character'&&trim((string)($asset->voice_description??''))!=='')
+                $item['voice_description']=mb_substr((string)$asset->voice_description,0,240);
+            $this->existingAssets[]=$item;
+            if(count($this->existingAssets)>=60)break;
+        }
+    }
+
     public function setVideoMode(string $mode):void {
         $this->videoMode=VideoProfile::normalize($mode);
     }
@@ -67,6 +83,10 @@ class StoryboardEngine
           '{"script_mode":"talking|mixed","shots":[{"title":"镜头","scene":"场景名","camera_setup":"中景","characters":["悟空","八戒"],"time_anchor":"白天","cut_required":false,"asset_names":["悟空","大棚"],"visual":"画面动作","dialogue":"悟空：台词\\n八戒：台词","action_before":"必须先做的动作或空","on_screen_text":"画面文案或空","delivery":"on_camera|conversation|voiceover|none","estimated_seconds":8}],'.
           '"assets":[{"type":"character|scene|prop","name":"名称","description":"外观","voice_description":"人物声音","source_kind":"upload|generate"}]}'.
           "\n台词和动作按发生顺序，禁止添加剧本中未出现的角色，不要遗漏原稿。\n剧本：\n".$script;
+        if($this->existingAssets!==[])
+            $prompt.="\n项目已有的资产设定（只引用当前剧本确实需要的资产，不要为了复用而改变原剧本）：\n".
+                json_encode($this->existingAssets,JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE).
+                "\n同一人物和造型沿用已有资产名称及固定外观、声音；原稿明确要求不同造型时可新建具名变体。";
         $res=Http::withToken($apiKey)->acceptJson()->asJson()
             ->withoutRedirecting()->withOptions($transport)->connectTimeout(15)->timeout(145)
             ->retry(2,2000,static function($exception): bool {
