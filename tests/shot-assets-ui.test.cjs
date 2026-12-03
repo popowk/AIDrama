@@ -53,8 +53,12 @@ assert(css.includes('.shot-reference-option')&&css.includes('.prompt-output'),
   'Assets and prompt autosize styling exists');
 assert(ctl.includes('ShotAssetSelection::save') &&
   ctl.includes('ShotAssetSelection::recommend') &&
-  ctl.includes('builder->generate($project,$item,$v[\'target\'],$selection)'),
+  ctl.includes('ShotPromptResults::generate($builder,$project,$item,$v[\'target\'],$selection)'),
   'Server stores human choices, runs AI, respects selected assets at generation');
+
+assert(view.includes('restoreSavedPrompt(') && view.includes('markPromptStale(') &&
+    view.includes('savedPrompts[shot][type]=data.prompt') && view.includes('已保留上次结果'),
+    'Saved prompt restored per platform and preserved on failed or stale requests');
 
 // Real Blade project JS remains valid after stripping Blade templates.
 let js=view.split('<script>').at(-1).split('</script>')[0];
