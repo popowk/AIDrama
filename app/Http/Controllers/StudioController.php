@@ -211,7 +211,6 @@ class StudioController
                 'request_background_music'=>(bool)($project->allow_background_music??false),
                 'request_ratio'=>$project->frame_ratio??'landscape',
                 'request_style_preset'=>$project->style_preset??'custom',
-                'request_skills'=>$project->creative_skills??null,
                 'created_at'=>now(),'updated_at'=>now(),
             ]);
             DB::table('projects')->where('id',$id)->update(['status'=>'generating','updated_at'=>now()]);
@@ -257,7 +256,6 @@ class StudioController
                 'request_mode'=>$p->script_mode??'auto',
                 'request_ratio'=>$p->frame_ratio??'landscape',
                 'request_style_preset'=>$p->style_preset??'custom',
-                'request_skills'=>$p->creative_skills??null,
                 'created_at'=>now(),'updated_at'=>now(),
             ]);
             DB::table('projects')->where('id',$id)->update(['status'=>'generating','updated_at'=>now()]);
@@ -376,6 +374,9 @@ class StudioController
             $engine->setVideoMode((string)($job->request_video_mode??'short'));
             $engine->setCreativeContext((string)($job->request_ratio??'landscape'),
                 (string)($job->request_style_preset??'custom'));
+            $engine->setExistingAssets(DB::table('assets')->where('project_id',$id)
+                ->where('is_archived',false)->orderBy('id')->limit(60)
+                ->get(['type','name','description','voice_description']));
             $result=$engine->generate($job->request_script,$job->request_style,(int)$job->request_shot_limit);
             DB::transaction(function() use($id,$job,$result) {
                 $current=DB::table('generation_jobs')->where('id',$job->id)->lockForUpdate()->first();
