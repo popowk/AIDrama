@@ -26,11 +26,15 @@ final class ProjectSnapshots
         if(!$shots&&!$assets)return null; // no empty version for first creation
         $links=DB::table('shot_asset_links')->whereIn('shot_id',array_column($shots,'id'))
             ->get(['shot_id','asset_id'])->map(static fn($row)=>(array)$row)->all();
+        $prompts=DB::table('shot_prompt_results')->whereIn('shot_id',array_column($shots,'id'))
+            ->whereNotNull('prompt')->get(['shot_id','target','fingerprint','prompt'])
+            ->map(static fn($row)=>(array)$row)->all();
         $payload=json_encode([
             'version'=>2,
             'shots'=>$shots,
             'assets'=>$assets,
             'shot_asset_links'=>$links,
+            'shot_prompt_results'=>$prompts,
             'project_settings'=>[
                 'detected_mode'=>$project->detected_mode??null,
                 'shot_limit'=>$project->shot_limit,
@@ -133,6 +137,23 @@ final class ProjectSnapshots
                         'created_at'=>now(),'updated_at'=>now(),
                     ]);
                 }
+            }
+            // Older snapshots have no adapted prompts. Restore completed results
+            // only; never revive a historical generation claim.
+            $prompts=$data['shot_prompt_results']??[];
+            if(!is_array($prompts))throw new RuntimeException('历史提示词数据损坏，恢复已终止');
+            $validShots=array_fill_keys(array_map('intval',array_column($data['shots'],'id')),true);
+            foreach($prompts as $saved){
+                if(!is_array($saved)||!isset($validShots[(int)($saved['shot_id']??0)])||
+                    !in_array($saved['target']??null,['kling','seedance','stable-diffusion'],true)||
+                    !is_string($saved['fingerprint']??null)||!preg_match('/^[a-f0-9]{64}$/D',$saved['fingerprint'])||
+                    !is_string($saved['prompt']??null)||trim($saved['prompt'])==='')
+                    throw new RuntimeException('历史提示词数据无效，已保留当前版本');
+                DB::table('shot_prompt_results')->insert([
+                    'shot_id'=>(int)$saved['shot_id'],'target'=>$saved['target'],
+                    'fingerprint'=>$saved['fingerprint'],'prompt'=>$saved['prompt'],
+                    'created_at'=>now(),'updated_at'=>now(),
+                ]);
             }
             $settings=$data['project_settings']??[];
             $maxSeconds=0;
