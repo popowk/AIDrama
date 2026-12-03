@@ -27,7 +27,7 @@ $projectId=DB::table('projects')->insertGetId([
 ]);
 $assets=[];
 try {
-    foreach(['ai.text.api_base'=>'https://api.example.com/v1',
+    foreach(['ai.text.api_base'=>'https://1.1.1.1:8443/v1',
              'ai.text.api_key'=>Crypt::encryptString('ci-fake-key'),
              'ai.text.model'=>'test-text-model'] as $key=>$value)
         DB::table('settings')->updateOrInsert(['key'=>$key],
@@ -63,7 +63,7 @@ try {
         ],
     ];
     $calls=0;
-    Http::fake(['https://api.example.com/*'=>function($request)use($storyboardResponse,&$calls){
+    Http::fake(['https://1.1.1.1:8443/*'=>function($request)use($storyboardResponse,&$calls){
         $calls++;
         $system=(string)($request['messages'][0]['content']??'');
         if(str_contains($system,'专业视频提示词导演')){
