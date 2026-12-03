@@ -235,7 +235,7 @@
 </form>
 <div class="shot-reference-status small muted" role="status" aria-live="polite">本镜当前选用 {{ count($shotReferences[(string)$shot->id]??[]) }} 项；折叠资产不参与提示词生成。</div>
 </div>
-<div class="prompt-row"><select id="type-{{ $shot->id }}" onchange="restoreSavedPrompt({{ $shot->id }})"><option value="kling">可灵 Kling</option><option value="seedance">Seedance</option><option value="stable-diffusion">Stable Diffusion 图片</option></select><button class="button ghost" type="button" onclick="loadPrompt({{ $shot->id }},{{ $project->id }},this)">生成适配提示词</button><button class="button ghost" type="button" onclick="copyPrompt({{ $shot->id }},this)">复制</button></div>
+<div class="prompt-row"><select id="type-{{ $shot->id }}" onchange="restoreSavedPrompt({{ $shot->id }})"><option value="kling">可灵 Kling</option><option value="seedance">Seedance</option><option value="stable-diffusion">Stable Diffusion 图片</option></select><button class="button ghost" type="button" onclick="loadPrompt({{ $shot->id }},{{ $project->id }},this)">生成适配提示词</button><button class="button ghost" type="button" onclick="copyPrompt({{ $shot->id }},this)">复制</button><a class="button ghost" id="materials-{{ $shot->id }}" data-material-url="{{ route('shot.materials',[$project->id,$shot->id]) }}" href="{{ route('shot.materials',[$project->id,$shot->id,'target'=>'kling']) }}" target="_blank" rel="noopener" onclick="return prepareShotMaterials({{ $shot->id }},this)">下载素材包</a></div>
 <textarea id="prompt-{{ $shot->id }}" class="prompt-output" rows="4" readonly aria-label="生成后自动展开的视频提示词" placeholder="点击「生成适配提示词」查看结果...">{{ $savedPrompts[$shot->id]['kling']??'' }}</textarea>
 <div id="prompt-status-{{ $shot->id }}" class="small muted" role="status" aria-live="polite">{{ !empty($savedPrompts[$shot->id]['kling'])?'上次保存的结果；点击生成检查是否需要更新。':'' }}</div>
 </article>
@@ -1148,6 +1148,18 @@ async function loadPrompt(shot,project,button){
   button.disabled=false;
   select.disabled=false;
  }
+}
+function prepareShotMaterials(shot,link){
+ const target=document.getElementById('type-'+shot)?.value;
+ const status=document.getElementById('prompt-status-'+shot);
+ if(!target||!savedPrompts[shot]?.[target]){
+   if(status)status.textContent='请先保存镜头并生成当前平台的适配提示词。';
+   return false;
+ }
+ const url=new URL(link.dataset.materialUrl,window.location.origin);
+ url.searchParams.set('target',target);
+ link.href=url.href;
+ return true;
 }
 async function copyPrompt(shot,button){
  const text=document.getElementById('prompt-'+shot).value;
