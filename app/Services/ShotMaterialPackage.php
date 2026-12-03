@@ -52,9 +52,11 @@ final class ShotMaterialPackage
         $temp=tempnam($storage->path(''),'shot-package-');
         if($temp===false)throw new RuntimeException('无法创建私有素材包，请检查存储权限。');
         $zip=new ZipArchive();
+        $opened=false;
         try{
             if($zip->open($temp,ZipArchive::OVERWRITE)!==true)
                 throw new RuntimeException('无法创建 ZIP 素材包。');
+            $opened=true;
             if(!$zip->addFromString('提示词.txt',$saved->prompt)||
                !$zip->addFromString('素材说明.txt',$description))
                 throw new RuntimeException('无法写入素材包文本。');
@@ -62,10 +64,12 @@ final class ShotMaterialPackage
                 if(!$zip->addFile($path,$name)||!$zip->setCompressionName($name,ZipArchive::CM_STORE))
                     throw new RuntimeException('无法写入参考原图。');
             }
-            if(!$zip->close())throw new RuntimeException('无法完成素材包。');
+            $ok=$zip->close();
+            $opened=false;
+            if(!$ok)throw new RuntimeException('无法完成素材包。');
             return $temp;
         }catch(\Throwable $e){
-            @$zip->close();
+            if($opened){try{@$zip->close();}catch(\Throwable $ignored){}}
             @unlink($temp);
             throw $e;
         }
