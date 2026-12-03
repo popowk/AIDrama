@@ -130,7 +130,24 @@ final class ShotAssetSelection
         $lines=['本镜参考资产图片（只选当前勾选且未折叠的资产，不代表图片文件已上传给视频模型）：'];
         foreach($references as $asset)
             $lines[]='- 请提供「'.$asset['name'].'」图片（本镜选用）';
+        // Each downstream generation is stateless. Include the saved visual
+        // facts for exactly the chosen assets, not just their image names.
+        $descriptions=DB::table('assets')->where('project_id',$project->id)
+            ->where('is_archived',false)->whereIn('id',array_column($references,'id'))
+            ->pluck('description','id');
+        $identity=[];
+        foreach($references as $asset){
+            $description=trim((string)($descriptions[$asset['id']]??''));
+            if($description==='')continue;
+            $description=(string)preg_replace('/\\s+/u',' ',$description);
+            $identity[]='- 「'.$asset['name'].'」：'.$description;
+        }
+        if($identity!==[]){
+            $lines[]='本镜资产固定视觉设定（每次独立生成均须沿用）：';
+            array_push($lines,...$identity);
+        }
         $lines[]='真实品牌/型号及包装标识应以实际参考图为准，不得杜撰外观或 Logo。';
+        $lines[]='每次生成独立提交本镜所需参考图，并按同一资产名称绑定；保持参考图中的身份、外观、材质与比例，只按本镜明确要求改变动作、表情、机位或剧情状态。不使用上一任务的记忆，也不把文字设定视为已上传的图片。';
         return implode("\n",$lines);
     }
 
