@@ -26,8 +26,7 @@ class StudioController
     public function index() {
         $projects=DB::table('projects')->orderByDesc('updated_at')->paginate(20);
         $stylePresets=CreativeLibrary::styles();
-        $creativeSkills=CreativeLibrary::skills();
-        return view('dashboard',compact('projects','stylePresets','creativeSkills'));
+        return view('dashboard',compact('projects','stylePresets'));
     }
     public function create(Request $request) {
         $v=$request->validate([
@@ -40,9 +39,6 @@ class StudioController
             'video_mode'=>['sometimes',Rule::in(['short','story'])],
             'allow_background_music'=>['sometimes','boolean'],
             'style_preset'=>['sometimes',Rule::in(array_keys(CreativeLibrary::styles()))],
-            'skills_present'=>'sometimes|accepted',
-            'skill_keys'=>'sometimes|array|max:8',
-            'skill_keys.*'=>['string',Rule::in(array_keys(CreativeLibrary::skills()))],
         ]);
         $kind=$v['input_kind']??'script';
         $this->validateSource($kind,(string)($v['script']??''),(string)($v['storyboard_source']??''));
@@ -64,7 +60,6 @@ class StudioController
             'video_mode'=>$v['video_mode']??'short',
             'allow_background_music'=>$request->boolean('allow_background_music',false),
             'style_preset'=>$preset,
-            'creative_skills'=>json_encode(CreativeLibrary::skillIds($v['skill_keys']??[])),
             'created_at'=>now(),'updated_at'=>now(),
         ]);
         return redirect()->route('project.show',$id)->with('ok','项目已建立');
@@ -90,8 +85,6 @@ class StudioController
         $archivedAssets=$allAssets->filter(static fn($a)=>(bool)($a->is_archived??false))->values();
         $total=$shots->sum('duration_seconds');
         $stylePresets=CreativeLibrary::styles();
-        $creativeSkills=CreativeLibrary::skills();
-        $selectedSkills=CreativeLibrary::skillIds($project->creative_skills??null);
         $scriptSegments=json_decode((string)($project->script_segments??'[]'),true)?:[];
         $snapshots=ProjectSnapshots::list($id);
         $shotSelections=ShotAssetSelection::forProject($id,$shots,$allAssets);
@@ -100,7 +93,7 @@ class StudioController
             $selected=$shotSelections[(string)$shot->id]['selected_ids']??[];
             $shotReferences[(string)$shot->id]=ShotAssetSelection::references($project,$shot,$selected);
         }
-        return view('project',compact('project','shots','assets','total','stylePresets','creativeSkills','selectedSkills','scriptSegments','archivedAssets','allAssets','snapshots','shotReferences','shotSelections'));
+        return view('project',compact('project','shots','assets','total','stylePresets','scriptSegments','archivedAssets','allAssets','snapshots','shotReferences','shotSelections'));
     }
     public function previewStoryboard(Request $request,int $id) {
         $this->project($id);
@@ -130,9 +123,6 @@ class StudioController
             'video_mode'=>['sometimes',Rule::in(['short','story'])],
             'allow_background_music'=>['sometimes','boolean'],
             'style_preset'=>['sometimes',Rule::in(array_keys(CreativeLibrary::styles()))],
-            'skills_present'=>'sometimes|accepted',
-            'skill_keys'=>'sometimes|array|max:8',
-            'skill_keys.*'=>['string',Rule::in(array_keys(CreativeLibrary::skills()))],
         ]);
         $kind=$v['input_kind']??($project->input_kind??'script');
         $source=(string)($v['storyboard_source']??'');
@@ -169,9 +159,6 @@ class StudioController
             ],422);
             return back()->withErrors(['shot_limit'=>$message]);
         }
-        if(isset($v['skills_present']))
-            $v['creative_skills']=json_encode(CreativeLibrary::skillIds($v['skill_keys']??[]));
-        unset($v['skills_present'],$v['skill_keys']);
         DB::table('projects')->where('id',$id)->update($v+['updated_at'=>now()]);
         if($request->expectsJson()) {
             $updated=$this->project($id);
@@ -366,8 +353,7 @@ class StudioController
                     (string)($job->request_storyboard??''),
                     (string)$job->request_style,(int)$job->request_shot_limit,
                     (string)($job->request_ratio??'landscape'),
-                    (string)($job->request_style_preset??'custom'),
-                    $job->request_skills??null
+                    (string)($job->request_style_preset??'custom')
                 );
                 DB::transaction(function()use($id,$job,$segments){
                     $current=DB::table('generation_jobs')->where('id',$job->id)->lockForUpdate()->first();
@@ -389,8 +375,7 @@ class StudioController
             $engine->setMode((string)($job->request_mode??'auto'));
             $engine->setVideoMode((string)($job->request_video_mode??'short'));
             $engine->setCreativeContext((string)($job->request_ratio??'landscape'),
-                (string)($job->request_style_preset??'custom'),
-                (string)($job->request_skills??''));
+                (string)($job->request_style_preset??'custom'));
             $result=$engine->generate($job->request_script,$job->request_style,(int)$job->request_shot_limit);
             DB::transaction(function() use($id,$job,$result) {
                 $current=DB::table('generation_jobs')->where('id',$job->id)->lockForUpdate()->first();
