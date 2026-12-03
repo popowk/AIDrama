@@ -25,7 +25,7 @@ final class AssetImagePrompt
             .CreativeLibrary::projectContext($project,'image')."\n"
             ."项目画风：{$project->style}\n资产类别：{$asset->type}\n"
             ."资产名称：{$asset->name}\n视觉设定：{$asset->description}\n"
-            ."专业生图要求：统一角色与场景，不添加未说明的品牌、标识或文字。";
+            ."专业生图要求：依据本资产固定设定，主体完整，不添加未说明的品牌、标识或文字。";
         return trim($prompt);
     }
 }
