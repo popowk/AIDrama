@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 use App\Services\StoryboardEngine;
 use App\Services\PromptBuilder;
 use App\Services\ShotPromptResults;
+use App\Services\ShotMaterialPackage;
 use App\Services\PromptPresets;
 use App\Services\CreativeLibrary;
 use App\Services\FrameProfile;
@@ -811,6 +812,22 @@ class StudioController
         }catch(RuntimeException $e){
             return response()->json(['message'=>$e->getMessage()],422);
         }
+    }
+    public function downloadShotMaterials(int $id,int $shot,Request $request,PromptBuilder $builder)
+    {
+        $project=$this->project($id);
+        $item=DB::table('shots')->where('project_id',$id)->where('id',$shot)->first()??abort(404);
+        $v=$request->validate(['target'=>['required',Rule::in(['kling','seedance','stable-diffusion'])]]);
+        if($project->status==='generating')abort(409,'分镜生成中，请完成后下载。');
+        try{
+            $path=ShotMaterialPackage::create($project,$item,$v['target'],$builder);
+        }catch(RuntimeException $e){
+            abort(409,$e->getMessage());
+        }
+        return response()->download($path,'shot-'.$item->sequence.'-'.$v['target'].'.zip',[
+            'Content-Type'=>'application/zip','Cache-Control'=>'private, no-store',
+            'X-Content-Type-Options'=>'nosniff',
+        ])->deleteFileAfterSend(true);
     }
     public function settings() {
         $rows=DB::table('settings')->where('key','like','ai.%')->pluck('value','key');
