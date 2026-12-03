@@ -235,8 +235,9 @@
 </form>
 <div class="shot-reference-status small muted" role="status" aria-live="polite">本镜当前选用 {{ count($shotReferences[(string)$shot->id]??[]) }} 项；折叠资产不参与提示词生成。</div>
 </div>
-<div class="prompt-row"><select id="type-{{ $shot->id }}"><option value="kling">可灵 Kling</option><option value="seedance">Seedance</option><option value="stable-diffusion">Stable Diffusion 图片</option></select><button class="button ghost" type="button" onclick="loadPrompt({{ $shot->id }},{{ $project->id }})">生成适配提示词</button><button class="button ghost" type="button" onclick="copyPrompt({{ $shot->id }})">复制</button></div>
-<textarea id="prompt-{{ $shot->id }}" class="prompt-output" rows="4" readonly aria-label="生成后自动展开的视频提示词" placeholder="点击「生成适配提示词」查看结果..."></textarea>
+<div class="prompt-row"><select id="type-{{ $shot->id }}" onchange="restoreSavedPrompt({{ $shot->id }})"><option value="kling">可灵 Kling</option><option value="seedance">Seedance</option><option value="stable-diffusion">Stable Diffusion 图片</option></select><button class="button ghost" type="button" onclick="loadPrompt({{ $shot->id }},{{ $project->id }},this)">生成适配提示词</button><button class="button ghost" type="button" onclick="copyPrompt({{ $shot->id }},this)">复制</button></div>
+<textarea id="prompt-{{ $shot->id }}" class="prompt-output" rows="4" readonly aria-label="生成后自动展开的视频提示词" placeholder="点击「生成适配提示词」查看结果...">{{ $savedPrompts[$shot->id]['kling']??'' }}</textarea>
+<div id="prompt-status-{{ $shot->id }}" class="small muted" role="status" aria-live="polite">{{ !empty($savedPrompts[$shot->id]['kling'])?'上次保存的结果；点击生成检查是否需要更新。':'' }}</div>
 </article>
 @endforeach
 @else<div class="empty">当前没有分镜。先输入完整剧本，或粘贴分镜表格并逐镜扩写，再点击「AI 生成分镜与资产清单」。</div>@endif
@@ -1091,11 +1092,24 @@ if(imageAssetCards.length){
   });
   check();setInterval(check,4000);
 }
-async function loadPrompt(shot,project){
+const savedPrompts=@json($savedPrompts??[]);
+function restoreSavedPrompt(shot){
  const type=document.getElementById('type-'+shot).value;
  const area=document.getElementById('prompt-'+shot);
- area.value='文本大模型正在生成适配提示词…';
+ const status=document.getElementById('prompt-status-'+shot);
+ area.value=savedPrompts[shot]?.[type]||'';
+ status.textContent=area.value?'上次保存的结果；点击生成检查是否需要更新。':'';
  expandPromptArea(area);
+}
+async function loadPrompt(shot,project,button){
+ if(button.disabled)return;
+ const select=document.getElementById('type-'+shot);
+ const type=select.value;
+ const area=document.getElementById('prompt-'+shot);
+ const status=document.getElementById('prompt-status-'+shot);
+ button.disabled=true;
+ select.disabled=true;
+ status.textContent='正在检查并生成提示词…';
  try {
   const csrf=document.querySelector('meta[name="csrf-token"]')?.content;
   if(!csrf)throw new Error('登录已失效，请刷新页面');
@@ -1113,17 +1127,30 @@ async function loadPrompt(shot,project){
   });
   const data=await res.json();
   if(!res.ok)throw new Error(data.message||'HTTP '+res.status);
-  area.value=data.prompt||'';
+  if(!data.prompt)throw new Error('未返回有效提示词');
+  savedPrompts[shot]??={};
+  savedPrompts[shot][type]=data.prompt;
+  area.value=data.prompt;
+  status.textContent=data.cached?'已复用保存的提示词，未再次调用模型。':'提示词已生成。';
   expandPromptArea(area);
  } catch(e){
-  area.value='视频提示词生成失败：'+e.message;
-  expandPromptArea(area);
+  status.textContent='生成失败：'+e.message+(area.value?'；已保留上次结果。':'');
+ } finally {
+  button.disabled=false;
+  select.disabled=false;
  }
 }
-async function copyPrompt(shot){
+async function copyPrompt(shot,button){
  const text=document.getElementById('prompt-'+shot).value;
  if(!text)return;
- try {await navigator.clipboard.writeText(text);alert('已复制');}catch(e){alert('无法自动复制，请手动选中文字复制')}
+ try {
+   await navigator.clipboard.writeText(text);
+   button.textContent='已复制';
+   clearTimeout(button._copyTimer);
+   button._copyTimer=setTimeout(()=>{button.textContent='复制';},1200);
+ }catch(e){
+   document.getElementById('prompt-status-'+shot).textContent='无法自动复制，请手动选中文字复制。';
+ }
 }
 </script>
 @endsection
