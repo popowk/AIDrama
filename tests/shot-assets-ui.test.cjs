@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const view=fs.readFileSync('resources/views/project.blade.php','utf8');
-const ctl=fs.readFileSync('app/Http/Controllers/StudioController.php','utf8');
+const ctl=fs.readFileSync('app/Http/Controllers/Concerns/EditsShots.php','utf8');
 const css=fs.readFileSync('public/app.css','utf8');
 const start=view.indexOf('action="{{ route(\'shot.save\'');
 const end=view.indexOf('</form>',start);
