@@ -6,14 +6,14 @@ use RuntimeException;
 
 /**
  * External library updates are DATA ONLY. This service never downloads PHP,
- * scripts, archives or executes arbitrary third-party skills. It validates a
+ * scripts, archives or executes third-party code. It validates a
  * tiny immutable-schema JSON file from the official AIDrama GitHub repository.
  */
 final class LibraryUpdater
 {
     public const BUNDLED_VERSION='1.0.0';
     private const RAW_BASE='https://raw.githubusercontent.com/popowk/AIDrama/main/library/';
-    private const TYPES=['styles','skills'];
+    private const TYPES=['styles'];
     private const MAX_BYTES=250000;
 
     private static function ensure(string $type):void
@@ -36,9 +36,7 @@ final class LibraryUpdater
             if(!is_string($id)||!preg_match('/^[a-z][a-z0-9_]{1,63}$/D',$id)||
                !is_array($entry))
                 throw new RuntimeException('素材库存在无效的条目 ID');
-            $fields=$type==='styles'
-                ?['label'=>100,'category'=>100,'summary'=>400,'prompt'=>9000]
-                :['label'=>100,'description'=>400,'prompt'=>9000];
+            $fields=['label'=>100,'category'=>100,'summary'=>400,'prompt'=>9000];
             $clean=[];
             foreach($fields as $field=>$max) {
                 $value=$entry[$field]??null;
@@ -46,15 +44,6 @@ final class LibraryUpdater
                    preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F]/',$value))
                     throw new RuntimeException('素材库条目 '. $id .' 的 '. $field .' 无效');
                 $clean[$field]=trim($value);
-            }
-            if($type==='skills') {
-                $stages=$entry['stages']??null;
-                if(!is_array($stages)||count($stages)<1||count($stages)>3||
-                   count(array_filter($stages,'is_string'))!==count($stages)||
-                   count($stages)!==count(array_unique($stages))||
-                   array_diff($stages,['script','image','video']))
-                    throw new RuntimeException('素材库技能 '.$id.' 使用了不支持的应用阶段');
-                $clean['stages']=array_values($stages);
             }
             $entries[$id]=$clean;
         }
@@ -87,15 +76,15 @@ final class LibraryUpdater
         self::ensure($type);
         $local=$this->local($type);
         return ['version'=>$local['version']??self::BUNDLED_VERSION,
-            'count'=>count(($type==='styles')?CreativeLibrary::STYLES:CreativeLibrary::SKILLS)
+            'count'=>count(CreativeLibrary::STYLES)
               +count(array_diff_key($local['items']??[],
-                ($type==='styles')?CreativeLibrary::STYLES:CreativeLibrary::SKILLS))];
+                CreativeLibrary::STYLES))];
     }
 
     public function activeItems(string $type):array
     {
         $local=$this->local($type);
-        $base=($type==='styles')?CreativeLibrary::STYLES:CreativeLibrary::SKILLS;
+        $base=CreativeLibrary::STYLES;
         // Overwrite only matching named fields; preserve bundled catalog IDs.
         return array_replace($base,$local['items']??[]);
     }
@@ -151,7 +140,7 @@ final class LibraryUpdater
             }
         }
         throw new RuntimeException(
-            '无法从 GitHub 官方源读取'.($type==='styles'?'风格库':'技能库').
+            '无法从 GitHub 官方源读取'.'风格库'.
             '（HTTP '.$lastStatus.'），请检查 VPS 的 GitHub 连通性'
         );
     }
@@ -185,7 +174,7 @@ final class LibraryUpdater
         $installed=$this->current($type);
         if(!version_compare($remote['version'],$installed['version'],'>'))
             return ['status'=>'latest','version'=>$installed['version'],
-                'message'=>($type==='styles'?'风格库':'技能库').'已是最新版本'];
+                'message'=>'风格库'.'已是最新版本'];
 
         $path=$this->storagePath($type);
         $folder=dirname($path);
@@ -204,7 +193,7 @@ final class LibraryUpdater
                 throw new RuntimeException('无法激活新素材库文件');
         }finally{@unlink($tmp);}
         return ['status'=>'done','version'=>$remote['version'],
-            'message'=>($type==='styles'?'风格库':'技能库').'已更新到 '.$remote['version'].
+            'message'=>'风格库'.'已更新到 '.$remote['version'].
             '，已保留项目设置、自定义提示词和原有素材'];
     }
 }
