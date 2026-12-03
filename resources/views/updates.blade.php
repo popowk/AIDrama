@@ -44,63 +44,118 @@ const endpointCheck=@json(route('updates.check'));
 const endpointApply=@json(route('updates.apply'));
 const endpointStatus=@json(route('updates.status'));
 let versionAvailable=false,updating=false,pollTimer=null;
+let attemptId='',requestPending=false,settledAt=0,pollBusy=false,requestError='';
+const activeStates=['checking','downloading','verifying','extracting','migrating','activating'];
+const labels={idle:'待检查',checking:'检查中',downloading:'下载中',verifying:'校验中',extracting:'解压中',migrating:'迁移中',activating:'切换中',done:'更新完成',failed:'更新失败'};
 function setMessage(m){label.textContent=m;}
+function stopTracking(){
+ updating=false;
+ clearTimeout(pollTimer);pollTimer=null;
+ checkBtn.disabled=false;applyBtn.disabled=!versionAvailable;
+}
+function scheduleStatus(){
+ if(updating&&!pollTimer)pollTimer=setTimeout(()=>{pollTimer=null;refreshStatus();},2500);
+}
+function startTracking(id){
+ updating=true;attemptId=id||'';
+ applyBtn.disabled=true;checkBtn.disabled=true;
+ scheduleStatus();
+}
 async function refreshStatus(){
+ if(pollBusy)return;
+ pollBusy=true;
  try{
-  const response=await fetch(endpointStatus,{credentials:'same-origin',cache:'no-store'});
+  const response=await fetch(endpointStatus,{credentials:'same-origin',headers:{'Accept':'application/json'},cache:'no-store'});
+  if(!response.ok)throw new Error('HTTP '+response.status);
   const data=await response.json();
-  if(!response.ok)return;
   const status=data.status||'idle';
-  const labels={idle:'待检查',checking:'检查中',downloading:'下载中',verifying:'校验中',extracting:'解压中',migrating:'迁移中',activating:'切换中',done:'更新完成',failed:'更新失败'};
-  updateState.textContent=labels[status]||status;
-  if(updating&&data.message)setMessage(data.message);
-  if(status==='done'&&updating){
-   updating=false;applyBtn.disabled=true;checkBtn.disabled=false;
-   if(pollTimer)clearInterval(pollTimer);
-   setMessage((data.message||'更新完成')+'。页面即将刷新。');
-   window.location.reload();
+  if(data.current)document.getElementById('current-version').textContent=data.current;
+  if(data.running===true || (data.running===undefined&&activeStates.includes(status))){
+   // Reattach to the server worker, including one started in another tab.
+   if(!updating){requestPending=false;settledAt=Date.now();startTracking(data.attempt_id);}
+   else if(data.attempt_id)attemptId=data.attempt_id;
+   updateState.textContent=labels[status]||status;
+   if(data.message)setMessage(data.message);
+   return;
   }
-  if(status==='failed'&&updating){
-   updating=false;checkBtn.disabled=false;applyBtn.disabled=!versionAvailable;
-   if(pollTimer)clearInterval(pollTimer);
-   setMessage(data.message||'更新失败，请查看服务器日志。');
+  if(!updating){
+   updateState.textContent=labels[status]||status;
+   if(status==='failed'||status==='done')setMessage(data.message||labels[status]);
+   return;
   }
- }catch(e){}
+  // Never treat a previous request's terminal state as the new result.
+  if(attemptId&&data.attempt_id===attemptId){
+   if(status==='done'){
+    if(data.version&&data.running_version&&data.running_version!==data.version){
+     setMessage('版本已切换，正在确认新程序入口…');return;
+    }
+    versionAvailable=false;
+    stopTracking();
+    updateState.textContent=labels.done;
+    setMessage(data.message||'更新完成');
+    const url=new URL(window.location.href);
+    url.searchParams.set('_updated',data.version||String(Date.now()));
+    window.location.replace(url.href);
+    return;
+   }
+   if(status==='failed'){
+    stopTracking();updateState.textContent=labels.failed;
+    setMessage(data.message||'更新失败，请查看服务器日志。');return;
+   }
+  }
+  if(!requestPending&&settledAt&&Date.now()-settledAt>15000){
+   stopTracking();
+   updateState.textContent='待重新检查';
+   setMessage(requestError||'服务器尚未确认本次更新，当前没有运行中的任务。请检查版本后重试。');
+   versionAvailable=false;applyBtn.disabled=true;
+  }
+ }catch(e){
+  if(updating)setMessage('更新状态连接暂时中断，正在重新查询。请勿重复提交。');
+ }finally{
+  pollBusy=false;
+  scheduleStatus();
+ }
 }
 checkBtn.addEventListener('click',async()=>{
- checkBtn.disabled=true;setMessage('正在连接 GitHub 检查版本…');
+ if(updating)return;
+ checkBtn.disabled=true;applyBtn.disabled=true;setMessage('正在连接 GitHub 检查版本…');
  try{
-  const res=await fetch(endpointCheck,{credentials:'same-origin',cache:'no-store'});
+  const res=await fetch(endpointCheck,{credentials:'same-origin',headers:{'Accept':'application/json'},cache:'no-store'});
   const data=await res.json();
   if(!res.ok)throw new Error(data.error||'无法检查更新');
   document.getElementById('current-version').textContent=data.current;
   document.getElementById('latest-version').textContent=data.latest;
   versionAvailable=Boolean(data.available);
-  applyBtn.disabled=!versionAvailable;
+  applyBtn.disabled=updating||!versionAvailable;
   applyBtn.textContent=data.migration_only?'补齐数据库结构':'一键更新';
-  updateState.textContent=versionAvailable?(data.migration_only?'数据库待迁移':'可更新'):'最新版本';
-  setMessage(data.migration_only
+  if(!updating){
+   updateState.textContent=versionAvailable?(data.migration_only?'数据库待迁移':'可更新'):'最新版本';
+   setMessage(data.migration_only
     ? '当前程序版本已是最新，但还有 '+Number(data.pending_migrations||0)+' 个数据库迁移未执行。点击补齐数据库结构。'
     : (versionAvailable?'检测到 '+data.latest+'，可以一键更新。':'当前已是最新正式版。'));
- }catch(e){setMessage('检查失败：'+e.message);versionAvailable=false;applyBtn.disabled=true;}
- finally{checkBtn.disabled=false;}
+  }
+ }catch(e){if(!updating)setMessage('检查失败：'+e.message);versionAvailable=false;applyBtn.disabled=true;}
+ finally{checkBtn.disabled=updating;}
 });
 applyBtn.addEventListener('click',async()=>{
  if(updating||!versionAvailable)return;
  if(!confirm('即将安装 GitHub 最新正式版，并自动执行所需数据库迁移。建议先在宝塔备份 MySQL。确认继续？'))return;
- updating=true;applyBtn.disabled=true;checkBtn.disabled=true;
- setMessage('更新任务开始。下载和数据库迁移期间请保持页面打开，等待进度提示…');
- pollTimer=setInterval(refreshStatus,2500);
+ const id=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
+ requestPending=true;settledAt=0;requestError='';
+ startTracking(id);
+ setMessage('更新已提交，正在确认服务器任务…');
  try{
-  const res=await fetch(endpointApply,{method:'POST',headers:{'X-CSRF-TOKEN':csrf,'Accept':'application/json'},credentials:'same-origin'});
+  const res=await fetch(endpointApply,{method:'POST',headers:{'X-CSRF-TOKEN':csrf,'Accept':'application/json','Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({attempt_id:id})});
   const data=await res.json();
-  if(!res.ok)throw new Error(data.error||'更新失败');
-  setMessage(data.message||'更新操作已完成');
-  await refreshStatus();
+  if(!res.ok)throw new Error(data.error||data.message||'更新失败');
+  if(data.attempt_id)attemptId=data.attempt_id;
+  if(updating&&data.message)setMessage(data.message);
  }catch(e){
-  // The browser may time out while the PHP request continues; check persisted status.
-  await refreshStatus();
-  if(updating)setMessage('更新请求连接已中断，仍在检查服务器进度：'+e.message);
+  requestError='更新请求未确认：'+e.message+'。请检查版本后重试。';
+  if(updating)setMessage('正在确认服务器是否已处理本次更新…');
+ }finally{
+  requestPending=false;settledAt=Date.now();
+  if(updating)await refreshStatus();
  }
 });
 
