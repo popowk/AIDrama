@@ -18,14 +18,13 @@ class UpdateController
             'current'=>$current,
             'libraryCurrent'=>[
                 'styles'=>$libraries->current('styles'),
-                'skills'=>$libraries->current('skills'),
             ],
         ]);
     }
     public function checkLibraries(Request $request,LibraryUpdater $library):JsonResponse
     {
         $kind=(string)$request->query('kind','');
-        if($kind!==''&&!in_array($kind,['styles','skills'],true))
+        if($kind!==''&&!in_array($kind,['styles'],true))
             return response()->json(['error'=>'不支持的素材库类型'],422);
         try{return response()->json($library->check($kind!==''?$kind:null));}
         catch(\Throwable $e){return response()->json(['error'=>'素材库版本检查失败'],503);}
@@ -34,7 +33,7 @@ class UpdateController
     public function applyLibrary(Request $request,LibraryUpdater $library):JsonResponse
     {
         $v=$request->validate([
-            'kind'=>['required',\Illuminate\Validation\Rule::in(['styles','skills'])],
+            'kind'=>['required',\Illuminate\Validation\Rule::in(['styles'])],
         ]);
         try{return response()->json($library->apply($v['kind']));}
         catch(\Throwable $e){
