@@ -19,13 +19,24 @@ final class ProjectBackup
 
     private static function only(array $row,string $fields):array
     {
-        return array_intersect_key($row,array_flip(explode(' ',$fields)));
+        $result=array_intersect_key($row,array_flip(explode(' ',$fields)));
+        foreach($result as $value)if($value!==null&&!is_scalar($value))
+            self::fail('备份字段类型无效。');
+        return $result;
     }
     private static function rows($query):array
     {
         return $query->get()->map(static fn($r)=>(array)$r)->all();
     }
     private static function fail(string $message):never {throw new RuntimeException($message);}
+    private static function safeDate(mixed $value):string
+    {
+        if(is_string($value)&&preg_match('/^20[0-9]{2}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$/D',$value)){
+            $date=\DateTimeImmutable::createFromFormat('!Y-m-d H:i:s',$value);
+            if($date&&$date->format('Y-m-d H:i:s')===$value)return $value;
+        }
+        return now()->toDateTimeString();
+    }
     private static function id(mixed $value):int
     {
         $id=filter_var($value,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
@@ -229,8 +240,8 @@ final class ProjectBackup
                     self::fail('备份禁止软链接。');
                 $entries[$name]=$stat['size'];
             }
-            $raw=$zip->getFromName('manifest.json');
-            if(!is_string($raw))self::fail('备份缺少项目清单。');
+            $raw=$zip->getFromName('manifest.json',self::MAX_JSON+1);
+            if(!is_string($raw)||strlen($raw)>self::MAX_JSON)self::fail('备份缺少项目清单。');
             $data=json_decode($raw,true,512,JSON_THROW_ON_ERROR);
             if(!is_array($data)||($data['format']??null)!=='aidrama-project'||($data['version']??null)!==1||
                 !is_array($data['project']??null)||!is_array($data['current']??null)||!is_array($data['images']??null))
@@ -242,6 +253,8 @@ final class ProjectBackup
                 !in_array((int)($project['shot_limit']??0),[15,30],true))
                 self::fail('备份中的项目设置无效。');
             $project['name']=mb_substr($project['name'],0,184).'（恢复）';
+            if(!in_array($project['style_preset']??'custom',array_keys(CreativeLibrary::styles()),true))
+                $project['style_preset']='custom';
             $current=self::cleanVersion($data['current'],$sourceId);
             $history=[];
             foreach(self::list($data['history']??[]) as $snap){
@@ -282,7 +295,7 @@ final class ProjectBackup
                 $id=DB::table('projects')->insertGetId($project+['status'=>$current['shots']?'ready':'draft','created_at'=>now(),'updated_at'=>now()]);
                 $storage=Storage::disk('local');$images=[];
                 foreach($data['images'] as $name=>$meta){
-                    $bytes=$zip->getFromName($name);
+                    $bytes=$zip->getFromName($name,self::MAX_IMAGE+1);
                     if(!is_string($bytes)||strlen($bytes)!==$meta['bytes']||!hash_equals($meta['sha256'],hash('sha256',$bytes)))
                         self::fail('备份原图校验失败。');
                     $info=@getimagesizefromstring($bytes);
@@ -298,6 +311,12 @@ final class ProjectBackup
                 // Reserve fresh real database IDs for every version, including
                 // historical-only records. Never reuse IDs from another installation.
                 $shotIds=[];$assetIds=[];$sequence=1000000;
+                // Reserve historical-only IDs before current rows to keep the
+                // latter above them on MySQL 5.7 after an auto-increment restart.
+                $currentShotIds=array_fill_keys(array_column($current['shots'],'id'),true);
+                $currentAssetIds=array_fill_keys(array_column($current['assets'],'id'),true);
+                $allShots=array_diff_key($allShots,$currentShotIds)+$currentShotIds;
+                $allAssets=array_diff_key($allAssets,$currentAssetIds)+$currentAssetIds;
                 foreach($allShots as $old=>$_)$shotIds[$old]=DB::table('shots')->insertGetId([
                     'project_id'=>$id,'sequence'=>$sequence++,'title'=>'备份恢复','visual'=>'','duration_seconds'=>1,
                     'created_at'=>now(),'updated_at'=>now(),
@@ -320,7 +339,7 @@ final class ProjectBackup
                         'project_id'=>$id,'reason'=>$snap['reason'],'source_job_id'=>null,
                         'shot_count'=>count($v['shots']),'asset_count'=>count($v['assets']),
                         'payload'=>json_encode($payload,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR),
-                        'created_at'=>now(),'updated_at'=>now(),
+                        'created_at'=>self::safeDate($snap['created_at']??null),'updated_at'=>now(),
                     ]);
                 }
                 return ['id'=>$id,'missing_images'=>count($missing)];
