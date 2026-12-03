@@ -1,5 +1,6 @@
-<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>登录 · AIDrama</title><link rel="stylesheet" href="{{ asset('app.css') }}"></head><body class="login-body">
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>登录 · AIDrama</title>@include('theme-head')<link rel="stylesheet" href="{{ asset('app.css') }}?v={{ rawurlencode(trim((string) @file_get_contents(base_path('VERSION')))) }}"></head><body class="login-body">
 <main class="login-card">
+<div class="login-theme">@include('theme-control')</div>
 <div class="mark">▣</div><h1>AIDrama</h1><p class="muted">AI 影视创作工作台 · 单机版</p>
 @if($errors->any())<div class="notice danger">{{ $errors->first() }}</div>@endif
 @if(!$configured)<div class="notice danger">管理员密码尚未设置。首次安装请使用宝塔网页安装向导；不要直接公开未初始化的程序。</div>@endif
