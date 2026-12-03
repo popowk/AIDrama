@@ -30,3 +30,25 @@ while(start>=0){
 script=script.replace(/\{\{[\s\S]*?\}\}/g,'_route_');
 new Function(script);
 console.log('Model and category prompt settings save without reload, JS syntax validated');
+
+const versionStart=view.indexOf('function syncPromptVersion(form)');
+const versionEnd=view.indexOf("document.querySelectorAll('form[data-inline-settings=\"prompt\"]').forEach",versionStart);
+assert.ok(versionStart>=0&&versionEnd>versionStart);
+const sync=new Function(view.slice(versionStart,versionEnd)+';return syncPromptVersion;')();
+let mode={value:'reference'};
+const panels=['reference','custom'].map(version=>({
+    dataset:{promptVersion:version},hidden:false,editor:{disabled:false,value:version+' saved'},
+    querySelector(){return this.editor;}
+}));
+const form={querySelector(){return mode;},querySelectorAll(){return panels;}};
+sync(form);
+assert.equal(panels[0].hidden,false);
+assert.equal(panels[1].hidden,true);
+assert.equal(panels[1].editor.disabled,true);
+mode.value='custom';sync(form);
+assert.equal(panels[0].hidden,true);
+assert.equal(panels[0].editor.disabled,true);
+assert.equal(panels[1].hidden,false);
+assert.equal(panels[1].editor.disabled,false);
+assert.equal(panels[0].editor.value,'reference saved');
+assert.ok(view.includes('if(editor)syncPromptVersion(editor)'),'reset must update visible version');
