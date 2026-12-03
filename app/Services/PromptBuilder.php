@@ -31,7 +31,7 @@ class PromptBuilder
             ."，".FrameProfile::prompt($frame)."\n"
             ."创作方式：".VideoProfile::name($profile)."，".($mode==='talking'?'纯口播':'剧情 / 产品展示结合对白')."\n";
         $visualStyle=CreativeLibrary::projectContext($project,'video');
-        if($visualStyle!=='')$body.="风格细化：{$visualStyle}\n";
+        if($visualStyle!=='')$body.=$visualStyle."\n";
         $body.="镜头 {$shot->sequence}：{$shot->title}\n"
             ."画面与运动：{$shot->visual}\n";
         if($shot->action_before &&
