@@ -12,12 +12,10 @@ class StoryboardEngine
     private string $videoMode='short';
     private string $frameRatio='landscape';
     private string $stylePreset='custom';
-    private mixed $creativeSkills=null;
-    public function setCreativeContext(string $ratio,string $stylePreset,mixed $skills):void
+    public function setCreativeContext(string $ratio,string $stylePreset,mixed $unusedLegacySkills=null):void
     {
         $this->frameRatio=in_array($ratio,['landscape','portrait'],true)?$ratio:'landscape';
-        $this->stylePreset=array_key_exists($stylePreset,CreativeLibrary::STYLES)?$stylePreset:'custom';
-        $this->creativeSkills=$skills;
+        $this->stylePreset=array_key_exists($stylePreset,CreativeLibrary::styles())?$stylePreset:'custom';
     }
     public function setVideoMode(string $mode):void {
         $this->videoMode=VideoProfile::normalize($mode);
@@ -44,9 +42,8 @@ class StoryboardEngine
         $endpoint=ModelEndpoint::parse($base);
         $base=$endpoint['base'];
         $transport=ModelEndpoint::options($endpoint);
-        $skills=PromptPresets::active('script')."\n".
+        $systemPrompt=PromptPresets::active('script')."\n".
             CreativeLibrary::stylePrompt($this->stylePreset)."\n".
-            CreativeLibrary::skillPrompt($this->creativeSkills,'script')."\n".
             "【不可省略的系统要求】分镜页不显示独立的台词/开口前动作/声音形式编辑框，但必须在每个镜头的 JSON 中继续完整输出 dialogue、action_before、delivery。原剧本中出现的说话、人物之间的问答、对镜头口播、画外音均不得遗漏。对白必须保留人物名、原话、发言顺序与停顿，禁止统一改成旁白；画面 visual 要交代谁看向谁、边做什么动作边说话。注意区分“监控画面：”“画面内容：”等说明字段与真正说话人，不能把每个冒号前的文字当人名。短视频不生成字幕；背景音乐默认不生成。这个规则优先于其他旧模板或自定义提示词。";
         $mode=$this->preferredMode;
         $short=$this->videoMode==='short';
@@ -79,7 +76,7 @@ class StoryboardEngine
             },throw:false)
             ->post($base.'/chat/completions',[
                 'model'=>$model,
-                'messages'=>[['role'=>'system','content'=>$skills],['role'=>'user','content'=>$prompt]],
+                'messages'=>[['role'=>'system','content'=>$systemPrompt],['role'=>'user','content'=>$prompt]],
                 'temperature'=>0.3,
             ]);
         if (!$res->successful()) throw new RuntimeException('AI 接口请求失败（HTTP '.$res->status().'），请检查模型配置和余额');
