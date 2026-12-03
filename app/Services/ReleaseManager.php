@@ -11,6 +11,8 @@ class ReleaseManager
     private const REPO='popowk/AIDrama';
     private const ZIP='AIDrama.zip';
     private const CHECKSUM='AIDrama.zip.sha256';
+    private string $attemptId='';
+    private const ACTIVE_STATES=['checking','downloading','verifying','extracting','migrating','activating'];
 
     private function root(): string
     {
@@ -73,8 +75,15 @@ class ReleaseManager
         }
     }
 
+    private static function transientFailure(int $status,int $errno):bool
+    {
+        return in_array($status,[408,500,502,503,504],true)||
+            in_array($errno,[6,7,18,28,52,55,56],true);
+    }
+
     private function release(): array
     {
+        for($attempt=1;$attempt<=2;$attempt++){
         $curl=curl_init('https://api.github.com/repos/'.self::REPO.'/releases/latest');
         curl_setopt_array($curl,[
             CURLOPT_RETURNTRANSFER=>true,CURLOPT_FOLLOWLOCATION=>false,
@@ -85,9 +94,13 @@ class ReleaseManager
         ]);
         $body=curl_exec($curl);
         $status=(int)curl_getinfo($curl,CURLINFO_HTTP_CODE);
+        $errno=curl_errno($curl);
         curl_close($curl);
-        if(!is_string($body)||$status!==200)
-            throw new RuntimeException('无法读取 GitHub 最新 Release，HTTP '.$status);
+        if(is_string($body)&&$status===200)break;
+        if($attempt===2||!self::transientFailure($status,$errno))
+            throw new RuntimeException('无法读取 GitHub 最新 Release，HTTP '.$status.'，网络错误编号 '.$errno);
+        usleep(500000);
+        }
         $release=json_decode($body,true);
         if(!is_array($release)||!preg_match('~^v\d+\.\d+\.\d+$~D',(string)($release['tag_name']??'')))
             throw new RuntimeException('GitHub 返回的版本信息无效');
@@ -125,7 +138,7 @@ class ReleaseManager
         $file=$root.'/shared/update-state.json';
         $tmp=$file.'.new-'.bin2hex(random_bytes(4));
         $body=json_encode([
-            'status'=>$status,'message'=>$message,'version'=>$version,
+            'status'=>$status,'message'=>$message,'version'=>$version,'attempt_id'=>$this->attemptId,
             'updated_at'=>date(DATE_ATOM),
         ],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
         if(file_put_contents($tmp,$body,LOCK_EX)===false)throw new RuntimeException('无法保存更新状态');
@@ -136,27 +149,47 @@ class ReleaseManager
     public function status(): array
     {
         $root=$this->root();
-        $file=$root.'/shared/update-state.json';
-        $data=is_file($file)?json_decode((string)file_get_contents($file),true):null;
-        if(is_array($data) && in_array($data['status']??'',['checking','downloading','verifying','extracting','migrating','activating'],true)) {
-            $updated=strtotime((string)($data['updated_at']??''))?:0;
-            if($updated && $updated<time()-600) {
-                return ['status'=>'failed','message'=>'上次更新任务已超时，服务器可能终止了请求。请检查当前版本后重试。'];
+        $lock=@fopen($root.'/shared/update-process.lock','c');
+        if(!$lock)throw new RuntimeException('无法读取更新进程锁');
+        $free=flock($lock,LOCK_SH|LOCK_NB);
+        try{
+            $file=$root.'/shared/update-state.json';
+            $data=is_file($file)?json_decode((string)@file_get_contents($file),true):null;
+            $data=is_array($data)?$data:['status'=>'idle','message'=>'尚未执行更新'];
+            // The lock, not the old progress file, proves a worker is active.
+            // A worker may be acquiring the lock before writing its first state.
+            $data['running']=!$free;
+            if(!$free&&!in_array($data['status']??'',self::ACTIVE_STATES,true)){
+                $data['status']='checking';
+                $data['message']='正在确认更新任务状态';
+                $data['attempt_id']='';
+            }elseif($free&&in_array($data['status']??'',self::ACTIVE_STATES,true)){
+                $data['status']='failed';
+                $data['message']='上次更新进程已中断。请检查当前版本和数据库迁移状态后重试。';
             }
+            $data['current']=$this->current();
+            $data['running_version']=basename(base_path());
+            return $data;
+        }finally{
+            if($free)flock($lock,LOCK_UN);
+            fclose($lock);
         }
-        return is_array($data)?$data:['status'=>'idle','message'=>'尚未执行更新'];
     }
 
     private function download(string $url,string $target): void
     {
         $prefix='https://github.com/'.self::REPO.'/releases/download/';
         if(!str_starts_with($url,$prefix))throw new RuntimeException('拒绝非官方的下载地址');
+        $deadline=microtime(true)+(basename($target)===self::CHECKSUM?30:240);
+        for($attempt=1;$attempt<=3;$attempt++){
+        $remaining=(int)floor($deadline-microtime(true));
+        if($remaining<1)break;
         $fp=@fopen($target,'wb');
         if(!$fp)throw new RuntimeException('无法写入更新下载缓存');
         $curl=curl_init($url);
         curl_setopt_array($curl,[
             CURLOPT_FILE=>$fp,CURLOPT_FOLLOWLOCATION=>true,CURLOPT_MAXREDIRS=>5,
-            CURLOPT_CONNECTTIMEOUT=>12,CURLOPT_TIMEOUT=>240,
+            CURLOPT_CONNECTTIMEOUT=>min(12,$remaining),CURLOPT_TIMEOUT=>min(150,$remaining),
             CURLOPT_SSL_VERIFYPEER=>true,CURLOPT_SSL_VERIFYHOST=>2,
             CURLOPT_USERAGENT=>'AIDrama-Web-Updater/1',
         ]);
@@ -166,8 +199,15 @@ class ReleaseManager
             curl_setopt($curl,CURLOPT_REDIR_PROTOCOLS,CURLPROTO_HTTPS);
         $ok=curl_exec($curl);
         $status=(int)curl_getinfo($curl,CURLINFO_HTTP_CODE);
+        $errno=curl_errno($curl);
         curl_close($curl);fclose($fp);
-        if(!$ok||$status!==200)throw new RuntimeException('下载 GitHub 安装包失败，HTTP '.$status);
+        if($ok&&$status===200)return;
+        @unlink($target);
+        if(!self::transientFailure($status,$errno)||$attempt===3)
+            throw new RuntimeException('下载 GitHub 安装包失败，HTTP '.$status.'，网络错误编号 '.$errno);
+        usleep(500000);
+        }
+        throw new RuntimeException('GitHub 安装包下载超出重试时限，未切换程序版本');
     }
 
     private function inspectZip(string $file): ZipArchive
@@ -194,12 +234,21 @@ class ReleaseManager
         return $z;
     }
 
-    public function apply(): array
+    public function apply(?string $attemptId=null): array
     {
         $root=$this->root();
         $lock=@fopen($root.'/shared/update-process.lock','c');
-        if(!$lock||!flock($lock,LOCK_EX|LOCK_NB))
-            throw new RuntimeException('已有更新正在运行，请查看更新状态');
+        if(!$lock)throw new RuntimeException('无法打开更新进程锁');
+        $claimed=false;
+        for($try=0;$try<3;$try++){
+            if(flock($lock,LOCK_EX|LOCK_NB)){$claimed=true;break;}
+            usleep(50000);
+        }
+        if(!$claimed){
+            fclose($lock);
+            return $this->status();
+        }
+        $this->attemptId=$attemptId??bin2hex(random_bytes(16));
         ignore_user_abort(true);
         if(function_exists('set_time_limit'))@set_time_limit(360);
         $tag='';
@@ -336,6 +385,6 @@ class ReleaseManager
     private function finish(string $root,string $state,string $message,string $tag): array
     {
         $this->setState($root,$state,$message,$tag);
-        return ['status'=>$state,'message'=>$message,'version'=>$tag];
+        return ['status'=>$state,'message'=>$message,'version'=>$tag,'attempt_id'=>$this->attemptId];
     }
 }
