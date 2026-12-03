@@ -26,9 +26,8 @@ foreach($files as $file)if($disk->exists($file))
     throw new RuntimeException('CI library test may not overwrite preexisting user catalog: '.$file);
 try{
     $initialStyles=CreativeLibrary::styles();
-    $initialSkills=CreativeLibrary::skills();
-    testLibrary(count($initialStyles)>=10&&count($initialSkills)>=6,
-        'bundled style & skill catalog is present');
+    testLibrary(count($initialStyles)>=10,
+        'bundled visual style catalog is present');
 
     $input=[
         'version'=>'1.0.1',
@@ -46,25 +45,14 @@ try{
     testLibrary(isset(CreativeLibrary::styles()['retro_manga']),'new independent style is selectable');
     testLibrary(isset(CreativeLibrary::styles()['guofeng_3d']),'original visual style preserved');
     testLibrary(str_contains(CreativeLibrary::stylePrompt('retro_manga'),'网点'),'updated style enters prompt');
-    testLibrary($updater->current('skills')['version']==='1.0.0','skill version independent');
 
-    $skill=LibraryUpdater::validate('skills',[
-        'version'=>'1.0.2',
-        'items'=>['scene_audio'=>[
-            'label'=>'场景音效','description'=>'环境声连续性',
-            'prompt'=>'确保环境声音与镜头变化一致。',
+    // Existing skill files from older releases are ignored, not destroyed.
+    $disk->put('library/skills.json',json_encode([
+        'version'=>'1.0.2','items'=>['scene_audio'=>[
+            'label'=>'旧技能','description'=>'旧环境声音','prompt'=>'禁止再次注入旧环境声音',
             'stages'=>['script','video'],
         ]],
-    ]);
-    $disk->put('library/skills.json',json_encode($skill,JSON_UNESCAPED_UNICODE));
-    testLibrary(CreativeLibrary::skillIds(['scene_audio'])===['scene_audio'],
-        'new independent skill is selectable');
-    testLibrary(str_contains(CreativeLibrary::skillPrompt(['scene_audio'],'video'),'环境声音'),
-        'new video skill enters video prompt');
-    testLibrary(CreativeLibrary::skillPrompt(['scene_audio'],'image')==='',
-        'stage-filtered skill is not injected into image');
-    testLibrary(isset(CreativeLibrary::skills()['continuity']),'original skill remains');
-
+    ],JSON_UNESCAPED_UNICODE));
     $blocked=false;
     try{LibraryUpdater::validate('styles',[
         'version'=>'1.0.3','items'=>[
@@ -74,13 +62,8 @@ try{
     testLibrary($blocked,'reject path traversal in catalog IDs');
 
     $blocked=false;
-    try{LibraryUpdater::validate('skills',[
-        'version'=>'1.0.3','items'=>[
-            'run_script'=>['label'=>'bad','description'=>'bad','prompt'=>'bad',
-                'stages'=>['shell']],
-        ],
-    ]);}catch(RuntimeException $e){$blocked=true;}
-    testLibrary($blocked,'reject executable or unknown skill stages');
+    try{$updater->current('skills');}catch(RuntimeException $e){$blocked=true;}
+    testLibrary($blocked,'retired skill library cannot be checked or applied');
 
     $project=(object)[
         'frame_ratio'=>'portrait','style_preset'=>'retro_manga',
@@ -95,12 +78,13 @@ try{
         'gpt-image-2 9:16 exact pixel dimensions');
     testLibrary(FrameProfile::requestSize('portrait','gpt-image-1')==='1024x1536',
         'older image model uses supported portrait alternative');
-    testLibrary(str_contains(CreativeLibrary::projectContext($project,'video'),'环境声音'),
-        'new style and skill combine into downstream video prompt');
+    testLibrary(str_contains(CreativeLibrary::projectContext($project,'video'),'网点') &&
+        !str_contains(CreativeLibrary::projectContext($project,'video'),'环境声音'),
+        'style stays active while legacy selected skills and overlays are ignored');
 
     // Catalogs must be pure data and NOT overwrite custom user templates.
     testLibrary(str_contains(PromptPresets::defaultText('image'),'项目画风'),'custom prompt system intact');
-    echo "Versioned style/skill libraries, independent overlays, safe JSON schema, image ratios and prompt composition passed\n";
+    echo "Versioned visual styles, retired skill overlays, safe JSON schema and image ratios passed\n";
 }finally{
     foreach($files as $file)if($disk->exists($file))$disk->delete($file);
 }
