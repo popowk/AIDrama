@@ -378,7 +378,7 @@ class StudioController
                 (string)($job->request_style_preset??'custom'));
             $engine->setExistingAssets(DB::table('assets')->where('project_id',$id)
                 ->where('is_archived',false)->orderBy('id')->limit(60)
-                ->get(['type','name','description','voice_description']));
+                ->get(['id','type','name','description','voice_description']));
             $result=$engine->generate($job->request_script,$job->request_style,(int)$job->request_shot_limit);
             DB::transaction(function() use($id,$job,$result) {
                 $current=DB::table('generation_jobs')->where('id',$job->id)->lockForUpdate()->first();
@@ -408,10 +408,32 @@ class StudioController
                         $shotAssetNames[$idOfShot]=$shot['asset_names'];
                 }
                 $included=[];
+                $aliases=[];
+                $oldById=$previous->keyBy('id');
                 foreach($result['assets'] as $asset) {
-                    $key=$asset['type'].'|'.$asset['name'];
-                    $included[$key]=true;
+                    $originalName=$asset['name'];
+                    $key=$asset['type'].'|'.$originalName;
                     $old=$previous->get($key);
+                    $suggestedId=(int)($asset['existing_asset_id']??0);
+                    unset($asset['existing_asset_id']);
+                    // An exact name takes priority. For changed names, require an
+                    // explicit same-project ID AND a conservative character alias.
+                    // Never guess equivalence between product models or variants.
+                    if(!$old && $suggestedId>0 && $asset['type']==='character'){
+                        $candidate=$oldById->get($suggestedId);
+                        if($candidate && $candidate->type==='character' &&
+                            !$candidate->is_archived &&
+                            $candidate->source_kind==='generate' &&
+                            ($asset['source_kind']??'generate')==='generate' &&
+                            self::isCharacterAlias((string)$candidate->name,$originalName)){
+                            $old=$candidate;
+                            $asset['name']=$old->name;
+                            $key=$asset['type'].'|'.$asset['name'];
+                        }
+                    }
+                    $aliases[$originalName][$asset['name']]=$asset['name'];
+                    if(isset($included[$key]))continue;
+                    $included[$key]=true;
                     if($old){
                         $asset['id']=$old->id;
                         // A stable character identity must not drift when
@@ -478,8 +500,9 @@ class StudioController
                     foreach($shotAssetNames as $shotId=>$names){
                         $ids=[];
                         foreach($names as $name)
-                            foreach($candidates->get($name,collect()) as $assetRow)
-                                $ids[(int)$assetRow->id]=(int)$assetRow->id;
+                            foreach($aliases[$name]??[$name] as $canonicalName)
+                                foreach($candidates->get($canonicalName,collect()) as $assetRow)
+                                    $ids[(int)$assetRow->id]=(int)$assetRow->id;
                         foreach($ids as $assetId)
                             DB::table('shot_asset_links')->insert([
                                 'shot_id'=>$shotId,'asset_id'=>$assetId,
@@ -515,6 +538,22 @@ class StudioController
         }
     }
     /** Retry the SAME saved request parameters, not newly edited text. */
+    private static function isCharacterAlias(string $old,string $new):bool
+    {
+        // Whitespace differences and a one-character Chinese surname prefix
+        // are conservative possibilities only when the model also supplied
+        // the matching existing ID. Do not collapse costume/age variants.
+        $a=preg_replace('/\\s+/u','',trim($old));
+        $b=preg_replace('/\\s+/u','',trim($new));
+        if(!$a||!$b)return false;
+        if($a===$b)return true;
+        if(!preg_match('/^\\p{Han}{2,4}$/u',$a)||!preg_match('/^\\p{Han}{2,4}$/u',$b))return false;
+        if(mb_strlen($a)>mb_strlen($b))[$a,$b]=[$b,$a];
+        return mb_strlen($b)===mb_strlen($a)+1 &&
+            mb_substr($b,1)===$a &&
+            str_contains('赵钱孙李周吴郑王冯陈褚卫蒋沈韩杨朱秦尤许何吕施张孔曹严华金魏陶姜谢邹喻柏水窦章云苏潘葛奚范彭郎鲁韦昌马苗凤花方任袁柳唐罗薛伍余米贝姚孟顾尹江钟黄叶刘胡高林徐郭梁宋谢邓肖曾萧田董袁潘于蒋蔡余杜',mb_substr($b,0,1));
+    }
+
     public function retryGeneration(Request $request,int $id)
     {
         try {
