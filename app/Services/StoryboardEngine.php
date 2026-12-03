@@ -41,11 +41,9 @@ class StoryboardEngine
         $model=trim($this->setting('ai.text.model') ?: $this->setting('ai.model') ?: '');
         if ($model==='') throw new RuntimeException('请先填写文本模型名称');
         // Private-network and redirect protection; the admin may configure public HTTPS OpenAI-compatible APIs.
-        if (!preg_match('~^https://([a-zA-Z0-9.-]+)(?::443)?(?:/[a-zA-Z0-9._/-]*)?$~D',$base,$m)
-            || strtolower($m[1])==='localhost' || str_ends_with(strtolower($m[1]),'.local')
-            || filter_var($m[1],FILTER_VALIDATE_IP)) {
-            throw new RuntimeException('API 地址仅接受公网 HTTPS 域名（不允许 IP、内网或重定向）');
-        }
+        $endpoint=ModelEndpoint::parse($base);
+        $base=$endpoint['base'];
+        $transport=ModelEndpoint::options($endpoint);
         $skills=PromptPresets::active('script')."\n".
             CreativeLibrary::stylePrompt($this->stylePreset)."\n".
             CreativeLibrary::skillPrompt($this->creativeSkills,'script')."\n".
@@ -73,7 +71,7 @@ class StoryboardEngine
           '"assets":[{"type":"character|scene|prop","name":"名称","description":"外观","voice_description":"人物声音","source_kind":"upload|generate"}]}'.
           "\n台词和动作按发生顺序，禁止添加剧本中未出现的角色，不要遗漏原稿。\n剧本：\n".$script;
         $res=Http::withToken($apiKey)->acceptJson()->asJson()
-            ->withoutRedirecting()->connectTimeout(15)->timeout(145)
+            ->withoutRedirecting()->withOptions($transport)->connectTimeout(15)->timeout(145)
             ->retry(2,2000,static function($exception): bool {
                 return $exception instanceof \Illuminate\Http\Client\ConnectionException ||
                     ($exception instanceof \Illuminate\Http\Client\RequestException &&

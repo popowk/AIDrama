@@ -151,10 +151,9 @@ final class ShotAssetSelection
         if($enc===''||$model==='')throw new RuntimeException('请先在模型设置中配置文本模型和 API Key');
         try{$secret=Crypt::decryptString($enc);}
         catch(\Throwable $e){throw new RuntimeException('模型密钥解密失败，请重新设置');}
-        if(!preg_match('~^https://([a-zA-Z0-9.-]+)(?::443)?(?:/[a-zA-Z0-9._/-]*)?$~D',$base,$m)
-            ||strtolower($m[1])==='localhost'||str_ends_with(strtolower($m[1]),'.local')
-            ||filter_var($m[1],FILTER_VALIDATE_IP))
-            throw new RuntimeException('模型接口必须使用可信公网 HTTPS 域名');
+        $endpoint=ModelEndpoint::parse($base);
+        $base=$endpoint['base'];
+        $transport=ModelEndpoint::options($endpoint);
         $candidates=$assets->map(static fn($a)=>[
             'id'=>(int)$a->id,'type'=>$a->type,'name'=>$a->name,
             'description'=>mb_substr((string)$a->description,0,300)
@@ -164,7 +163,7 @@ final class ShotAssetSelection
             'dialogue'=>$shot->dialogue??'','action_before'=>$shot->action_before??'',
         ];
         $response=Http::withToken($secret)->acceptJson()->asJson()
-            ->withoutRedirecting()->connectTimeout(12)->timeout(145)
+            ->withoutRedirecting()->withOptions($transport)->connectTimeout(12)->timeout(145)
             ->post($base.'/chat/completions',[
                 'model'=>$model,'temperature'=>0,
                 'messages'=>[

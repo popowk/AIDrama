@@ -124,14 +124,14 @@ try {
     app()->instance('request',$originalRequest);
 
     foreach([
-        'ai.text.api_base'=>'https://api.example.com/v1',
+        'ai.text.api_base'=>'https://1.1.1.1:8443/v1',
         'ai.text.api_key'=>Crypt::encryptString('ci-only-key'),
         'ai.text.model'=>'ci-text',
     ] as $key=>$value)
         DB::table('settings')->updateOrInsert(['key'=>$key],
             ['value'=>$value,'updated_at'=>now()]);
     $calls=0;
-    Http::fake(['https://api.example.com/*'=>function($request)use(&$calls,$assetIds){
+    Http::fake(['https://1.1.1.1:8443/*'=>function($request)use(&$calls,$assetIds){
         $calls++;
         $system=(string)($request['messages'][0]['content']??'');
         if(str_contains($system,'影视分镜资产匹配员'))
@@ -176,7 +176,7 @@ try {
 
     // AI/network/JSON errors must not replace previous manual selections.
     Http::swap(new \Illuminate\Http\Client\Factory());
-    Http::fake(['https://api.example.com/*'=>Http::response([
+    Http::fake(['https://1.1.1.1:8443/*'=>Http::response([
         'choices'=>[['message'=>['content'=>'invalid AI JSON']]]
     ],200)]);
     $failed=$controller->recognizeShotAssets(reqChoices(),$projectId,$shotId);

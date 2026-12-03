@@ -75,4 +75,32 @@ try{$service->discover('image','https://127.0.0.1/v1','unsafe');}
 catch(RuntimeException $e){$blocked=true;}
 verifyModel($blocked,'reject loopback HTTPS model probe before request');
 
+
+// Direct public IP and a custom HTTPS port are legitimate model origins.
+// HTTP is faked: no real API key or chargeable model request is used here.
+$service->discover('text','https://1.1.1.1:8443/v1/','ci-key');
+verifyModel(end($seen)['url']==='https://1.1.1.1:8443/v1/models','custom HTTPS port and public IP');
+$service->discover('text','https://1.1.1.1','ci-key');
+verifyModel(end($seen)['url']==='https://1.1.1.1/models','empty API base path');
+$service->discover('text','https://api.openai.com:8443/v1','ci-key');
+verifyModel(end($seen)['url']==='https://api.openai.com:8443/v1/models','domain with custom port');
+$before=count($seen);
+foreach([
+    'https://10.1.1.1:8443/v1','https://169.254.169.254/v1',
+    'https://100.64.0.1/v1','https://192.168.0.1/v1',
+    'https://[::1]:8443/v1','https://[::ffff:7f00:1]/v1',
+    'https://224.1.1.1/v1','https://127.1/v1','https://2130706433/v1',
+    'https://api.openai.com/v1?key=foo','https://name:pass@api.openai.com/v1',
+    'https://api.openai.com/v1#fragment','http://1.1.1.1:8080/v1',
+    'https://api.openai.com:65536/v1','https://api.openai.com/v1/../api',
+] as $unsafe){
+    $blocked=false;
+    try{$service->discover('text',$unsafe,'ci-key');}
+    catch(RuntimeException $e){$blocked=true;}
+    verifyModel($blocked,'reject unsafe origin '.$unsafe);
+}
+verifyModel(count($seen)===$before,'unsafe origins cannot trigger HTTP requests');
+verifyModel(\App\Services\ModelEndpoint::parse('https://api.openai.com:443/v1/')['base']===$base,
+    'canonical saved address treats explicit default port and trailing slash consistently');
+
 echo "Model /v1/models discovery, kind-aware selector, saved-key origin pinning and unsaved-key safety passed\n";

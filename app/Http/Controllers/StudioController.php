@@ -804,10 +804,16 @@ class StudioController
         $v=$request->validate([
             'kind'=>['required',Rule::in(array_keys(PromptPresets::LABELS))],
             'mode'=>['required',Rule::in(['reference','custom'])],
-            'reference'=>'required|string|max:25000',
+            'reference'=>'required_if:mode,reference|nullable|string|max:25000',
             'custom'=>'nullable|string|max:25000',
         ]);
-        PromptPresets::save($v['kind'],$v['mode'],$v['reference'],$v['custom']??'');
+        // Hidden inactive editor is omitted from the form. Preserve its
+        // persisted content instead of silently clearing the other version.
+        $reference=array_key_exists('reference',$v)&&$v['reference']!==null
+            ?$v['reference']:PromptPresets::reference($v['kind']);
+        $custom=array_key_exists('custom',$v)?($v['custom']??'')
+            :PromptPresets::custom($v['kind']);
+        PromptPresets::save($v['kind'],$v['mode'],$reference,$custom);
         $message='已保存「'.PromptPresets::LABELS[$v['kind']].'」提示词，后续生成会使用当前选定模式';
         if($request->expectsJson())return response()->json([
             'ok'=>true,'message'=>$message,'mode'=>$v['mode'],'kind'=>$v['kind'],
@@ -848,15 +854,10 @@ class StudioController
             'api_key'=>'nullable|string|max:2000',
             'delivery'=>['nullable',Rule::in(['chatgpt2api_tasks','openai_sync'])],
         ]);
-        $parts=parse_url($v['api_base']);
-        $host=strtolower((string)($parts['host']??''));
-        if(!$parts||($parts['scheme']??'')!=='https'||!$host||
-           isset($parts['user'])||isset($parts['pass'])||
-           isset($parts['query'])||isset($parts['fragment'])||
-           $host==='localhost'||str_ends_with($host,'.local')||
-           filter_var($host,FILTER_VALIDATE_IP))
-        {
-            $message='请填写可信的公网 HTTPS API 地址，不能使用 IP、localhost、账号或 URL 参数';
+        try{
+            $v['api_base']=\App\Services\ModelEndpoint::parse($v['api_base'])['base'];
+        }catch(RuntimeException $e){
+            $message=$e->getMessage();
             if($request->expectsJson())return response()->json(['ok'=>false,'message'=>$message],422);
             return back()->withErrors(['api_base'=>$message]);
         }

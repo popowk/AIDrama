@@ -22,24 +22,14 @@ class ImageEngine
             throw new RuntimeException('请先在模型设置中完整填写图片 API、模型名称和密钥');
         try {$key=Crypt::decryptString($encrypted);}
         catch(\Throwable $e){throw new RuntimeException('图片 API Key 无法解密，请重新保存密钥');}
-        if(!preg_match('~^https://([a-zA-Z0-9.-]+)(?::443)?(?:/[a-zA-Z0-9._/-]*)?$~D',$base,$m)||
-           strtolower($m[1])==='localhost'||str_ends_with(strtolower($m[1]),'.local')||
-           filter_var($m[1],FILTER_VALIDATE_IP))
-            throw new RuntimeException('图片 API 只允许公网 HTTPS 域名');
-        // Admin-configured endpoints must still resolve to public addresses.
-        $dns=@dns_get_record($m[1],DNS_A|DNS_AAAA);
-        if(!is_array($dns)||!$dns)throw new RuntimeException('图片 API 域名 DNS 解析失败');
-        foreach($dns as $item) {
-            $ip=$item['ip']??$item['ipv6']??null;
-            if($ip&&!filter_var($ip,FILTER_VALIDATE_IP,
-                FILTER_FLAG_NO_PRIV_RANGE|FILTER_FLAG_NO_RES_RANGE))
-                throw new RuntimeException('图片 API 解析到内网或保留地址，已阻止访问');
-        }
+        $endpoint=ModelEndpoint::parse($base);
+        $base=$endpoint['base'];
+        $transport=ModelEndpoint::options($endpoint);
         $frame=FrameProfile::effective($project,$asset);
         $size=FrameProfile::requestSize($frame,$model);
         $prompt=AssetImagePrompt::build($project,$asset);
         $res=Http::withToken($key)->acceptJson()->asJson()
-            ->withoutRedirecting()->connectTimeout(15)->timeout(165)
+            ->withoutRedirecting()->withOptions($transport)->connectTimeout(15)->timeout(165)
             ->post($base.'/images/generations',[
                 'model'=>$model,'prompt'=>$prompt,'n'=>1,'size'=>$size,
             ]);

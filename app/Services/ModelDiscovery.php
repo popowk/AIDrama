@@ -18,18 +18,8 @@ final class ModelDiscovery
         if(!in_array($kind,['text','image'],true))
             throw new RuntimeException('模型类别无效');
 
-        $base=rtrim(trim($base),'/');
-        $parts=parse_url($base);
-        $host=is_array($parts)?strtolower((string)($parts['host']??'')):'';
-        $path=is_array($parts)?(string)($parts['path']??''):'';
-        if(!is_array($parts)||($parts['scheme']??'')!=='https'||$host===''||
-           isset($parts['user'])||isset($parts['pass'])||
-           isset($parts['query'])||isset($parts['fragment'])||
-           (isset($parts['port'])&&(int)$parts['port']!==443)||
-           !preg_match('~^/[A-Za-z0-9._/-]*$~D',$path)||
-           $host==='localhost'||str_ends_with($host,'.local')||
-           filter_var($host,FILTER_VALIDATE_IP))
-            throw new RuntimeException('模型列表检测仅接受公网 HTTPS 域名，不允许 IP、非 443 端口或 URL 参数');
+        $endpoint=ModelEndpoint::parse($base);
+        $base=$endpoint['base'];
 
         $saved=DB::table('settings')->whereIn('key',[
             'ai.'.$kind.'.api_base','ai.'.$kind.'.api_key',
@@ -39,7 +29,12 @@ final class ModelDiscovery
         if($kind==='text'&&$storedBase==='')$storedBase=(string)($saved['ai.api_base']??'');
         $key=trim((string)$suppliedKey);
         if($key==='') {
-            if($storedBase===''||rtrim($storedBase,'/')!==$base)
+            $storedCanonical='';
+            if($storedBase!==''){
+                try{$storedCanonical=ModelEndpoint::parse($storedBase)['base'];}
+                catch(RuntimeException $e){}
+            }
+            if($storedCanonical!==$base)
                 throw new RuntimeException('接口地址已修改，请先填写新 API Key 后检测；保存过的密钥仅用于原来的接口地址');
             $encrypted=(string)($saved['ai.'.$kind.'.api_key']??'');
             if($kind==='text'&&$encrypted==='')$encrypted=(string)($saved['ai.api_key']??'');
@@ -48,26 +43,9 @@ final class ModelDiscovery
             catch(\Throwable $e){throw new RuntimeException('已保存的 API Key 无法解密，请重新输入');}
         }
 
-        $records=@dns_get_record($host,DNS_A|DNS_AAAA);
-        if(!is_array($records)||!$records)throw new RuntimeException('模型 API 域名 DNS 解析失败');
-        $public=[];
-        foreach($records as $record){
-            $ip=$record['ip']??$record['ipv6']??null;
-            if(!$ip)continue;
-            if(!filter_var($ip,FILTER_VALIDATE_IP,
-                FILTER_FLAG_NO_PRIV_RANGE|FILTER_FLAG_NO_RES_RANGE))
-                throw new RuntimeException('模型 API 域名解析到内网或保留地址，拒绝检测');
-            $public[]=$ip;
-        }
-        if(!$public)throw new RuntimeException('模型 API 域名没有可用的公网 DNS 记录');
-
-        // Pin the resolved public address to prevent DNS rebinding between
-        // validation and the HTTPS request. TLS hostname verification remains on.
-        $ip=$public[0];
-        $address=str_contains($ip,':')?'['.$ip.']':$ip;
         $request=Http::withToken($key)->acceptJson()->withoutRedirecting()
             ->connectTimeout(6)->timeout(15)
-            ->withOptions(['curl'=>[CURLOPT_RESOLVE=>[$host.':443:'.$address]]]);
+            ->withOptions(ModelEndpoint::options($endpoint));
 
         try{$response=$request->get($base.'/models');}
         catch(\Throwable $e){

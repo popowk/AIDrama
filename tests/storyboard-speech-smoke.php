@@ -22,7 +22,7 @@ $previous=DB::table('settings')->whereIn('key',$keys)->get();
 $projectId=null;
 try {
     foreach([
-        'ai.text.api_base'=>'https://api.example.com/v1',
+        'ai.text.api_base'=>'https://1.1.1.1:8443/v1',
         'ai.text.api_key'=>Crypt::encryptString('fake-api-key'),
         'ai.text.model'=>'fake-speech-model',
     ] as $key=>$value)
@@ -39,7 +39,7 @@ try {
         'asset_names'=>[],
     ];
     $calls=0;
-    Http::fake(['https://api.example.com/*'=>function($request)use(&$calls,$shot){
+    Http::fake(['https://1.1.1.1:8443/*'=>function($request)use(&$calls,$shot){
         $calls++;
         $system=(string)($request['messages'][0]['content']??'');
         $user=(string)($request['messages'][1]['content']??'');
@@ -111,7 +111,7 @@ try {
         "S01：大棚建立镜头\n镜头1：室外无人说话。",
     ];
     foreach($sceneSources as $sceneSource){
-        Http::fake(['https://api.example.com/*'=>Http::response([
+        Http::fake(['https://1.1.1.1:8443/*'=>Http::response([
             'choices'=>[['message'=>['content'=>json_encode([
                 'script_mode'=>'mixed','shots'=>[$silent],'assets'=>[],
             ],JSON_UNESCAPED_UNICODE)]]],
@@ -129,7 +129,7 @@ try {
     Http::swap(new \Illuminate\Http\Client\Factory());
     $missingSecond=$shot;
     $missingSecond['dialogue']='悟空：二师兄，摄像头装好了。';
-    Http::fake(['https://api.example.com/*'=>Http::response([
+    Http::fake(['https://1.1.1.1:8443/*'=>Http::response([
         'choices'=>[['message'=>['content'=>json_encode([
             'script_mode'=>'mixed','shots'=>[$missingSecond],'assets'=>[],
         ],JSON_UNESCAPED_UNICODE)]]],
@@ -146,7 +146,7 @@ try {
     $actionScene=$shot;
     $actionScene['visual']='悟空一把拽住师父，八戒上前帮忙。';
     $actionScene['dialogue']="悟空：师父，您听俺说。\n师父：别拦着我。";
-    Http::fake(['https://api.example.com/*'=>Http::response([
+    Http::fake(['https://1.1.1.1:8443/*'=>Http::response([
         'choices'=>[['message'=>['content'=>json_encode([
             'script_mode'=>'mixed','shots'=>[$actionScene],'assets'=>[],
         ],JSON_UNESCAPED_UNICODE)]]],
@@ -160,7 +160,7 @@ try {
     Http::swap(new \Illuminate\Http\Client\Factory());
     $actionOnly=$shot;
     $actionOnly['dialogue']='师父：别拦着我。';
-    Http::fake(['https://api.example.com/*'=>Http::response([
+    Http::fake(['https://1.1.1.1:8443/*'=>Http::response([
         'choices'=>[['message'=>['content'=>json_encode([
             'script_mode'=>'mixed','shots'=>[$actionOnly],'assets'=>[],
         ],JSON_UNESCAPED_UNICODE)]]],

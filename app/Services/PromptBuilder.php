@@ -67,13 +67,11 @@ class PromptBuilder
         if(!$encrypted||!$model)throw new RuntimeException('请在模型设置中完整配置文本大模型及 API Key');
         try{$key=Crypt::decryptString($encrypted);}
         catch(\Throwable $e){throw new RuntimeException('文本模型 API Key 解密失败，请重新保存');}
-        if(!preg_match('~^https://([a-zA-Z0-9.-]+)(?::443)?(?:/[a-zA-Z0-9._/-]*)?$~D',$base,$m)
-            ||strtolower($m[1])==='localhost'||str_ends_with(strtolower($m[1]),'.local')
-            ||filter_var($m[1],FILTER_VALIDATE_IP))
-            throw new RuntimeException('文本模型地址必须是公网 HTTPS 域名');
-
+        $endpoint=ModelEndpoint::parse($base);
+        $base=$endpoint['base'];
+        $transport=ModelEndpoint::options($endpoint);
         $response=Http::withToken($key)->acceptJson()->asJson()
-            ->withoutRedirecting()->connectTimeout(12)->timeout(145)
+            ->withoutRedirecting()->withOptions($transport)->connectTimeout(12)->timeout(145)
             ->post($base.'/chat/completions',[
                 'model'=>$model,'temperature'=>0.25,
                 'messages'=>[

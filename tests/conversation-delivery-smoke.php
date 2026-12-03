@@ -106,7 +106,7 @@ try {
         'unsaved conversation edits drive adapted video prompt');
 
     foreach([
-        'ai.text.api_base'=>'https://api.example.com/v1',
+        'ai.text.api_base'=>'https://1.1.1.1:8443/v1',
         'ai.text.api_key'=>Crypt::encryptString('smoke-test'),
         'ai.text.model'=>'fake-model',
     ] as $key=>$value)
