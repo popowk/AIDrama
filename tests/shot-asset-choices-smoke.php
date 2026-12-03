@@ -45,7 +45,8 @@ try {
     ] as [$type,$name,$archived]){
         $assetIds[$name]=DB::table('assets')->insertGetId([
             'project_id'=>$projectId,'type'=>$type,'name'=>$name,
-            'description'=>'素材','source_kind'=>$type==='prop'?'upload':'generate',
+            'description'=>match($name){'悟空'=>'金色眼眸，红色围巾','手机'=>'黑色直板，银色边框','中维AOV太阳能球机'=>'白色外壳，顶部太阳能板',default=>'素材'},
+            'source_kind'=>$type==='prop'?'upload':'generate',
             'image_status'=>'pending','is_archived'=>$archived,
             'created_at'=>now(),'updated_at'=>now(),
         ]);
@@ -79,6 +80,13 @@ try {
     $refs=ShotAssetSelection::references($project,$shot);
     assertChoices(array_column($refs,'name')===['悟空','手机'],
         'video prompt reads explicit manual selection, not automatic candidates');
+
+    $brief=ShotAssetSelection::guidance($project,$shot);
+    assertChoices(str_contains($brief,'金色眼眸，红色围巾') &&
+        str_contains($brief,'黑色直板，银色边框') &&
+        !str_contains($brief,'白色外壳，顶部太阳能板') &&
+        str_contains($brief,'不代表图片文件已上传给视频模型'),
+        'stateless reference brief contains only selected fixed visual identities without claiming attachments');
 
     $blank=$controller->saveShotAssets(reqChoices(['asset_ids'=>[]]),$projectId,$shotId);
     assertChoices($blank->getStatusCode()===200 &&
@@ -171,7 +179,10 @@ try {
     assertChoices($result->getStatusCode()===200 && $calls===2 &&
         str_contains($output['prompt'],'请提供「手机」图片') &&
         !str_contains($output['prompt'],'请提供「悟空」图片') &&
-        !str_contains($output['prompt'],'请提供「中维AOV太阳能球机」图片'),
+        !str_contains($output['prompt'],'请提供「中维AOV太阳能球机」图片') &&
+        str_contains($output['prompt'],'黑色直板，银色边框') &&
+        !str_contains($output['prompt'],'金色眼眸，红色围巾') &&
+        !str_contains($output['prompt'],'白色外壳，顶部太阳能板'),
         'prompt uses current checkbox POST values even before auto-save completes');
 
     // AI/network/JSON errors must not replace previous manual selections.
