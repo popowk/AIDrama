@@ -151,6 +151,11 @@ try {
                     ],
                 ])]
             ]]],200);
+        $brief=(string)($request['messages'][1]['content']??'');
+        assertChoices(str_contains($brief,'黑色直板，银色边框') &&
+            !str_contains($brief,'金色眼眸，红色围巾') &&
+            !str_contains($brief,'白色外壳，顶部太阳能板'),
+            'actual text-model request receives only current selected fixed asset details');
         return Http::response(['choices'=>[[
             'message'=>['content'=>'视频里悟空指向一台摄像头，画面自然。']
         ]]],200);
