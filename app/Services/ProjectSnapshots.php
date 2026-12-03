@@ -59,6 +59,32 @@ final class ProjectSnapshots
     }
 
     /**
+     * Preserve old IDs whenever available. A MySQL 5.7 restart can reuse
+     * deleted historical IDs, so never overwrite another project's record.
+     * Insert free explicit IDs first, then allocate fresh IDs for conflicts.
+     */
+    private static function restoreRows(string $table,array $rows):array
+    {
+        $map=[];$conflicts=[];$seen=[];
+        foreach($rows as $row){
+            $old=(int)$row['id'];
+            if(isset($seen[$old]))throw new RuntimeException('历史版本包含重复记录编号');
+            $seen[$old]=true;
+            if(DB::table($table)->where('id',$old)->exists()){
+                $conflicts[$old]=$row;
+            }else{
+                DB::table($table)->insert($row);
+                $map[$old]=$old;
+            }
+        }
+        foreach($conflicts as $old=>$row){
+            unset($row['id']);
+            $map[$old]=DB::table($table)->insertGetId($row);
+        }
+        return $map;
+    }
+
+    /**
      * Atomically save the current version, then restore the selected old one.
      * The source script and original storyboard table are intentionally NOT
      * rewritten, so recovering an old generation never silently discards new
@@ -102,7 +128,8 @@ final class ProjectSnapshots
             DB::table('shots')->where('project_id',$projectId)->delete();
             DB::table('assets')->where('project_id',$projectId)->delete();
             $missingImages=0;
-            foreach($data['shots'] as $shot)DB::table('shots')->insert($shot);
+            $shotIds=self::restoreRows('shots',$data['shots']);
+            $restoreAssets=[];
             foreach($data['assets'] as $asset){
                 $path=(string)($asset['file_path']??'');
                 if($path!==''&&!Storage::disk('local')->exists($path)){
@@ -119,21 +146,20 @@ final class ProjectSnapshots
                     $asset['image_started_at']=null;
                     $asset['image_poll_after']=null;
                 }
-                DB::table('assets')->insert($asset);
+                $restoreAssets[]=$asset;
             }
+            $assetIds=self::restoreRows('assets',$restoreAssets);
             // Old v1 snapshots have no asset mapping. Their shots retain the
             // DB default auto-matching mode; newer v2 snapshots preserve
             // user-selected links, including an explicitly empty selection.
             if(($data['version']??null)===2){
-                $shotIds=array_fill_keys(array_map('intval',array_column($data['shots'],'id')),true);
-                $assetIds=array_fill_keys(array_map('intval',array_column($data['assets'],'id')),true);
                 foreach($data['shot_asset_links'] as $link){
                     $sid=(int)($link['shot_id']??0);
                     $aid=(int)($link['asset_id']??0);
                     if(!isset($shotIds[$sid])||!isset($assetIds[$aid]))
                         throw new RuntimeException('历史资产关联不完整，已取消恢复并保留现有版本');
                     DB::table('shot_asset_links')->insert([
-                        'shot_id'=>$sid,'asset_id'=>$aid,
+                        'shot_id'=>$shotIds[$sid],'asset_id'=>$assetIds[$aid],
                         'created_at'=>now(),'updated_at'=>now(),
                     ]);
                 }
@@ -142,16 +168,18 @@ final class ProjectSnapshots
             // only; never revive a historical generation claim.
             $prompts=$data['shot_prompt_results']??[];
             if(!is_array($prompts))throw new RuntimeException('历史提示词数据损坏，恢复已终止');
-            $validShots=array_fill_keys(array_map('intval',array_column($data['shots'],'id')),true);
+            $idsChanged=false;
+            foreach([$shotIds,$assetIds] as $map)
+                foreach($map as $old=>$new)if((int)$old!==(int)$new)$idsChanged=true;
             foreach($prompts as $saved){
-                if(!is_array($saved)||!isset($validShots[(int)($saved['shot_id']??0)])||
+                if(!is_array($saved)||!isset($shotIds[(int)($saved['shot_id']??0)])||
                     !in_array($saved['target']??null,['kling','seedance','stable-diffusion'],true)||
                     !is_string($saved['fingerprint']??null)||!preg_match('/^[a-f0-9]{64}$/D',$saved['fingerprint'])||
                     !is_string($saved['prompt']??null)||trim($saved['prompt'])==='')
                     throw new RuntimeException('历史提示词数据无效，已保留当前版本');
                 DB::table('shot_prompt_results')->insert([
-                    'shot_id'=>(int)$saved['shot_id'],'target'=>$saved['target'],
-                    'fingerprint'=>$saved['fingerprint'],'prompt'=>$saved['prompt'],
+                    'shot_id'=>$shotIds[(int)$saved['shot_id']],'target'=>$saved['target'],
+                    'fingerprint'=>$idsChanged?str_repeat('0',64):$saved['fingerprint'],'prompt'=>$saved['prompt'],
                     'created_at'=>now(),'updated_at'=>now(),
                 ]);
             }
