@@ -76,14 +76,7 @@ input,select,textarea{display:block;width:100%;margin-top:6px;border:1px solid v
 .asset-lightbox-actions{flex-shrink:0}
 @media(max-width:540px){.asset-lightbox-head{align-items:flex-start;gap:8px}.asset-lightbox-tools .button{padding:6px 9px;font-size:11px}.asset-lightbox{height:94dvh}.asset-lightbox-actions{align-items:center}.asset-lightbox-actions .muted{max-width:48%}}
 
-/* Opt-in text-only creative skills and independent library updates. */
-.creative-skill-picker{margin:7px 0 10px;border:1px solid var(--picker-line);border-radius:11px;padding:10px 12px;background:var(--picker-bg)}
-.creative-skill-picker>summary{color:var(--outline-ink);font-weight:650;cursor:pointer}
-.creative-skill-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:9px;padding:12px 0 3px}
-.creative-skill-option{border:1px solid var(--option-line);border-radius:9px;padding:9px;display:flex;gap:9px;align-items:flex-start;cursor:pointer;background:var(--option-bg)}
-.creative-skill-option input[type=checkbox]{width:16px;height:16px;flex:0 0 16px;margin:4px 0 0;padding:0;accent-color:var(--checkbox)}
-.creative-skill-option span{min-width:0}.creative-skill-option strong{display:block;color:var(--option-ink);font-weight:650;font-size:12px}
-.creative-skill-option small{display:block;color:var(--option-muted);font-weight:400;font-size:11px;line-height:1.45}
+/* Independent visual style library updates. */
 .asset-ratio-form{display:flex;align-items:end;gap:7px;flex-wrap:wrap;margin-bottom:10px}
 .asset-ratio-form label{min-width:130px;flex:1}.asset-ratio-form select{margin-top:3px;padding:7px;font-size:12px}
 .asset-ratio-form .button{padding:7px 9px;font-size:11px}
@@ -91,7 +84,7 @@ input,select,textarea{display:block;width:100%;margin-top:6px;border:1px solid v
 .library-update-row{display:flex;align-items:center;gap:10px;padding:16px 0;border-top:1px solid var(--line);flex-wrap:wrap}
 .library-update-desc{flex:1;min-width:220px}.library-update-desc strong{font-size:14px}
 .library-update-desc p{margin:3px 0}.library-update-row .button{min-width:66px}
-@media(max-width:540px){.creative-skill-options{grid-template-columns:1fr}.library-update-row{gap:7px}.library-update-row .button{padding:7px 10px}}
+@media(max-width:540px){.library-update-row{gap:7px}.library-update-row .button{padding:7px 10px}}
 
 /* Dynamic style/model controls must honor the HTML hidden attribute even
    though the standard form styles set label/select to display:block. */
