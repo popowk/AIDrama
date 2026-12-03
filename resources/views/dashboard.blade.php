@@ -36,6 +36,7 @@
 <p class="hint">支持镜号、画面、台词、画面字幕（可选时长）等列，最多 40 镜。建立项目后点击「AI 逐镜扩写剧本」，再生成正式分镜与资产。</p></div>
 <button class="button primary wide" type="submit">创建项目 →</button></form></section>
 <section class="panel"><div class="section-heading"><h2>最近的项目</h2><span class="muted">{{ $projects->total() }} 个</span></div>
+<details><summary class="small muted">恢复项目备份</summary><form method="post" action="{{ route('project.backup.restore') }}" enctype="multipart/form-data" class="form-stack">@csrf<label>完整项目 ZIP<input type="file" name="backup" accept=".zip,application/zip" required></label><p class="hint">恢复为独立新项目，不覆盖旧项目，不导入 API 密钥或执行历史生成任务。最大 256MB（同时受服务器上传限制）。</p><button class="button outline" type="submit">恢复为新项目</button></form></details>
 @if($projects->count())
 <div class="project-list">
 @foreach($projects as $p)
