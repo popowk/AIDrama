@@ -32,6 +32,7 @@ Route::middleware(RequireAdmin::class)->group(function() {
     })->name('logout');
     Route::get('/',[StudioController::class,'index'])->name('home');
     Route::post('/projects',[StudioController::class,'create'])->name('project.create');
+    Route::post('/projects/restore-backup',[StudioController::class,'restoreBackup'])->middleware('throttle:3,1')->name('project.backup.restore');
     Route::get('/projects/{id}',[StudioController::class,'show'])->whereNumber('id')->name('project.show');
     Route::post('/projects/{id}/save',[StudioController::class,'update'])->whereNumber('id')->name('project.update');
     Route::post('/projects/{id}/storyboard/preview',[StudioController::class,'previewStoryboard'])->middleware('throttle:75,1')->whereNumber('id')->name('project.storyboard.preview');
@@ -52,6 +53,7 @@ Route::middleware(RequireAdmin::class)->group(function() {
     Route::post('/projects/{id}/shots/{shot}/prompt',[StudioController::class,'prompt'])->middleware('throttle:12,1')->whereNumber('id')->whereNumber('shot')->name('shot.prompt');
     Route::get('/projects/{id}/shots/{shot}/materials',[StudioController::class,'downloadShotMaterials'])
         ->middleware('throttle:8,1')->whereNumber('id')->whereNumber('shot')->name('shot.materials');
+    Route::get('/projects/{id}/backup',[StudioController::class,'backup'])->middleware('throttle:3,1')->whereNumber('id')->name('project.backup');
     Route::get('/projects/{id}/export',[StudioController::class,'export'])->whereNumber('id')->name('project.export');
     Route::get('/updates',[UpdateController::class,'index'])->name('updates.index');
     Route::get('/updates/check',[UpdateController::class,'check'])->middleware('throttle:12,1')->name('updates.check');
