@@ -115,7 +115,7 @@ grep -q '检查更新' "$RUNNER_TEMP/updates.html"
 grep -q '一键更新' "$RUNNER_TEMP/updates.html"
 grep -q '视觉风格库' "$RUNNER_TEMP/updates.html"
 grep -q 'data-library="styles"' "$RUNNER_TEMP/updates.html"
-! grep -q 'data-library="skills"' "$RUNNER_TEMP/updates.html"
+if grep -q 'data-library="skills"' "$RUNNER_TEMP/updates.html"; then echo "Retired skill library update control still visible" >&2; exit 1; fi
 # Version checks and apply endpoints must remain scoped to authorized admins.
 INVALID_LIBRARY_CODE="$(curl -sS -b "$COOKIE" -o /dev/null -w '%{http_code}' \
   'http://127.0.0.1:18868/updates/libraries/check?kind=not_allowed')"
@@ -147,7 +147,7 @@ grep -q '文案＋口播' "$RUNNER_TEMP/project-details.html"
 grep -q '资产清单' "$RUNNER_TEMP/project-details.html"
 grep -q '项目画面比例' "$RUNNER_TEMP/project-details.html"
 grep -q '风格库' "$RUNNER_TEMP/project-details.html"
-! grep -q '技能库' "$RUNNER_TEMP/project-details.html"
+if grep -q '技能库' "$RUNNER_TEMP/project-details.html"; then echo "Retired skill library project control still visible" >&2; exit 1; fi
 php -r '$p=new PDO("mysql:host=127.0.0.1;dbname=aidrama_install_e2e;charset=utf8mb4","root","aidrama-ci-only");$s=$p->prepare("SELECT frame_ratio,style_preset,creative_skills,style FROM projects WHERE id=?");$s->execute([(int)$argv[1]]);$r=$s->fetch(PDO::FETCH_ASSOC);if(!$r||$r["frame_ratio"]!=="portrait"||$r["style_preset"]!=="guofeng_3d"||$r["style"]!=="3D 国风动画"||in_array("continuity",json_decode($r["creative_skills"]??"[]",true)??[],true)){fwrite(STDERR,"Project style assertion failed: ".json_encode($r,JSON_UNESCAPED_UNICODE)."\\n");exit(1);}' "${PROJECT_URL##*/}"
 echo "Project portrait ratio and style preset persisted; retired skill inputs ignored"
 # Verify private client-product image upload, session gate, and preview.
