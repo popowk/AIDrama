@@ -18,7 +18,7 @@ $project=DB::table('projects')->insertGetId([
     'shot_limit'=>30,'script_mode'=>'mixed','frame_ratio'=>'portrait',
     'created_at'=>now(),'updated_at'=>now(),
 ]);
-$restoredId=null;$archive=null;$invalid=null;
+$restoredId=null;$foreignId=null;$archive=null;$invalid=null;
 try{
     $image=base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/4p8AAAAASUVORK5CYII=');
     $oldPath='projects/'.$project.'/assets/'.bin2hex(random_bytes(16)).'.png';
@@ -81,7 +81,26 @@ try{
     checkBackup($m->file_path===null&&$m->image_status==='error'&&(bool)$m->is_archived,
         'missing image clearly marked, folded state preserved');
     $history=DB::table('project_snapshots')->where('project_id',$restoredId)->first();
+    // Simulate reuse of a historical-only ID by a different project, e.g.
+    // after a MySQL 5.7 restart. Restoring must remap rather than overwrite.
+    $historyData=json_decode($history->payload,true,512,JSON_THROW_ON_ERROR);
+    $foreignId=DB::table('projects')->insertGetId([
+        'name'=>'独立项目','status'=>'ready','created_at'=>now(),'updated_at'=>now(),
+    ]);
+    $collisionShot=$historyData['shots'][0]['id'];
+    $collisionAsset=$historyData['assets'][0]['id'];
+    DB::table('shots')->insert([
+        'id'=>$collisionShot,'project_id'=>$foreignId,'sequence'=>1,'title'=>'独立镜头',
+        'visual'=>'独立画面','duration_seconds'=>3,'created_at'=>now(),'updated_at'=>now(),
+    ]);
+    DB::table('assets')->insert([
+        'id'=>$collisionAsset,'project_id'=>$foreignId,'type'=>'prop','name'=>'独立资产',
+        'created_at'=>now(),'updated_at'=>now(),
+    ]);
     ProjectSnapshots::restore($restoredId,(int)$history->id);
+    checkBackup(DB::table('shots')->where('id',$collisionShot)->value('title')==='独立镜头'&&
+        DB::table('assets')->where('id',$collisionAsset)->value('name')==='独立资产',
+        'historical ID collision never changes another project');
     $h=DB::table('shots')->where('project_id',$restoredId)->first();
     $a=DB::table('assets')->where('project_id',$restoredId)->first();
     checkBackup($h->title==='历史镜头'&&$h->id!==$oldShot&&$a->name==='历史人物'&&
@@ -109,7 +128,7 @@ try{
     checkBackup($blocked,'active image tasks prevent backup');
     echo "Portable project backup, history, exact originals, stale prompts and unsafe archives passed\n";
 }finally{
-    foreach(array_filter([$restoredId,$project]) as $id){
+    foreach(array_filter([$restoredId,$foreignId,$project]) as $id){
         DB::table('projects')->where('id',$id)->delete();
         $storage->deleteDirectory('projects/'.$id);
     }
