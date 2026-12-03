@@ -130,8 +130,50 @@ final class ShotAssetSelection
         $lines=['本镜参考资产图片（只选当前勾选且未折叠的资产，不代表图片文件已上传给视频模型）：'];
         foreach($references as $asset)
             $lines[]='- 请提供「'.$asset['name'].'」图片（本镜选用）';
-        $lines[]='真实品牌/型号及包装标识应以实际参考图为准，不得杜撰外观或 Logo。';
+        $lines[]='同一资产跨镜使用同一份参考图；人物、场景及真实品牌产品外观以实际参考图为准，不得杜撰型号或 Logo。';
         return implode("\n",$lines);
+    }
+
+    /** Canonical asset facts for the text model, never a claim that image bytes
+     * or voice samples are attached. Respect manual selections and archived assets. */
+    public static function promptContext(object $project,object $shot,?array $ids=null):string
+    {
+        $refs=self::references($project,$shot,$ids);
+        if(!$refs)return '';
+        $assets=DB::table('assets')->where('project_id',$project->id)
+            ->where('is_archived',false)->whereIn('id',array_column($refs,'id'))
+            ->get(['id','type','name','description','voice_description','file_path'])->keyBy('id');
+        $lines=[];
+        $sceneIds=[];
+        foreach($refs as $ref){
+            $asset=$assets->get($ref['id']);
+            if(!$asset)continue;
+            $description=trim((string)$asset->description);
+            $line=$asset->name.'（'.$asset->type.'）：'.mb_substr($description,0,1000);
+            if($asset->type==='character'&&trim((string)$asset->voice_description)!=='')
+                $line.='；固定声音设定：'.mb_substr((string)$asset->voice_description,0,300);
+            if($asset->type==='scene')$sceneIds[]=(int)$asset->id;
+            $lines[]=$line;
+        }
+        if(!$lines)return '';
+        $context="本镜选中资产的固定设定（文字事实，不是已上传的图像或声音附件）：\n".implode("\n",$lines).
+            "\n以同一份实际参考图为人物外貌、服装、场景及产品结构的视觉依据；仅在画面和对白需要时使用相应文字设定，不要重复罗列或虚构。";
+        // Consider previous footage only when the two adjacent shots
+        // explicitly reference the same scene. The model decides if the
+        // actual action requires direct continuity; never assume a tail
+        // frame exists or demand it for an ordinary cut.
+        if($sceneIds&&isset($shot->sequence)&&(int)$shot->sequence>1){
+            $previous=DB::table('shots')->where('project_id',$project->id)
+                ->where('sequence',(int)$shot->sequence-1)->first();
+            if($previous){
+                $previousRefs=self::references($project,$previous);
+                $previousScenes=array_column(array_filter($previousRefs,static fn($r)=>$r['type']==='scene'),'id');
+                if(array_intersect($sceneIds,$previousScenes))
+                    $context.="\n上一镜头画面（仅供判断动作衔接）：".mb_substr((string)$previous->visual,0,600).
+                        "\n只有确实需要连续动作且目标模型支持首帧参考时，才提醒使用上一段实际视频尾帧作为本段首帧；普通切镜无需提醒。不要声称已经取得该尾帧，不重复上一镜头内容。";
+            }
+        }
+        return $context;
     }
 
     /** Calls configured text model; invalid outputs never overwrite manual picks. */

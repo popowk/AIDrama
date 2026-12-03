@@ -28,8 +28,7 @@ class ScriptExpansionEngine
         $base=$endpoint['base'];
         $transport=ModelEndpoint::options($endpoint);
         $system=PromptPresets::active('script')."\n".
-            CreativeLibrary::stylePrompt($preset)."\n".
-            CreativeLibrary::skillPrompt($skills,'script');
+            CreativeLibrary::stylePrompt($preset);
         $prompt="请依据下面已经编排好的分镜表，逐镜扩写成可拍摄的详细剧本，每个分镜输出一段。\n".
             "保持原表顺序和镜头数量，不合并、不删减、不增添镜头；角色、道具、地点不得凭空添加。\n".
             "只扩写镜头画面、动作、镜头调度、衔接，清楚说明先发生什么后说什么；如果原表含口播或对白，要写清谁在说、说给谁听、视线方向、口型与同步动作。".

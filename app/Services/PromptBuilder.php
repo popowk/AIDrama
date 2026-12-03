@@ -30,8 +30,8 @@ class PromptBuilder
         $body="项目风格：{$project->style}\n画面比例：".FrameProfile::label($frame)
             ."，".FrameProfile::prompt($frame)."\n"
             ."创作方式：".VideoProfile::name($profile)."，".($mode==='talking'?'纯口播':'剧情 / 产品展示结合对白')."\n";
-        $visualSkills=CreativeLibrary::projectContext($project,'video');
-        if($visualSkills!=='')$body.="风格与技能：{$visualSkills}\n";
+        $visualStyle=CreativeLibrary::projectContext($project,'video');
+        if($visualStyle!=='')$body.=$visualStyle."\n";
         $body.="镜头 {$shot->sequence}：{$shot->title}\n"
             ."画面与运动：{$shot->visual}\n";
         if($shot->action_before &&
@@ -58,6 +58,8 @@ class PromptBuilder
     public function generate(object $project,object $shot,string $target,?array $assetIds=null):string
     {
         $basePrompt=$this->build($project,$shot,$target,$assetIds);
+        $assetContext=ShotAssetSelection::promptContext($project,$shot,$assetIds);
+        if($assetContext!=='')$basePrompt.="\n\n".$assetContext;
         $settings=DB::table('settings')
             ->whereIn('key',['ai.text.api_key','ai.api_key','ai.text.api_base','ai.api_base',
                 'ai.text.model','ai.model'])->pluck('value','key');

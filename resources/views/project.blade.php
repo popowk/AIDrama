@@ -35,16 +35,6 @@
 @endforeach
 </select><small class="muted">附加详细的构图、光影、色彩、材质规则</small></label>
 </div>
-<details class="creative-skill-picker"><summary>技能库（已选 {{ count($selectedSkills) }} 项 · 可组合）</summary>
-<input type="hidden" name="skills_present" value="1">
-<div class="creative-skill-options">
-@foreach($creativeSkills as $key=>$skill)
-<label class="creative-skill-option">
-<input type="checkbox" name="skill_keys[]" value="{{ $key }}" @checked(in_array($key,$selectedSkills,true))>
-<span><strong>{{ $skill['label'] }}</strong><small>{{ $skill['description'] }}</small></span>
-</label>
-@endforeach
-</div></details>
 <p class="hint">短视频会尽量把同场景的表情、动作与口播安排在同镜头中，并在总时长允许时合并分镜；不自动生成字幕。台词允许多个角色轮流说话。</p>
 <label>创作形式<select name="script_mode"><option value="auto" @selected($project->script_mode==='auto')>自动识别纯口播 / 文案＋口播</option><option value="talking" @selected($project->script_mode==='talking')>纯口播（角色面对镜头说话）</option><option value="mixed" @selected($project->script_mode==='mixed')>文案＋口播（画面展示与旁白）</option></select></label>
 <label>原稿输入方式

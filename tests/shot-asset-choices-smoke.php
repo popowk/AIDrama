@@ -50,6 +50,9 @@ try {
             'created_at'=>now(),'updated_at'=>now(),
         ]);
     }
+    DB::table('assets')->where('id',$assetIds['悟空'])->update([
+        'description'=>'固定金色头箍和红色披风','voice_description'=>'清亮略带俏皮的男声',
+    ]);
     $shotId=DB::table('shots')->insertGetId([
         'project_id'=>$projectId,'sequence'=>1,'title'=>'悟空介绍摄像头',
         'visual'=>'悟空举起中维AOV太阳能球机',
@@ -86,6 +89,14 @@ try {
             DB::table('shots')->where('id',$shotId)->first())===[],
         'explicitly unchecking all assets is persisted and does not fall back');
     $builder=new PromptBuilder();
+    $fixed=ShotAssetSelection::promptContext($project,$shot,[$assetIds['悟空'],$assetIds['旧包装']]);
+    assertChoices(str_contains($fixed,'固定金色头箍和红色披风') &&
+        str_contains($fixed,'清亮略带俏皮的男声') &&
+        !str_contains($fixed,'旧包装') &&
+        !str_contains($fixed,'中维AOV太阳能球机'),
+        'stable visual and voice facts are limited to current active choices');
+    assertChoices(ShotAssetSelection::promptContext($project,$shot,[])==='',
+        'explicitly empty reference choices inject no fixed asset context');
     $freshShot=DB::table('shots')->where('id',$shotId)->first();
     assertChoices(!str_contains($builder->build($project,$freshShot,'kling'),'请提供「悟空」图片'),
         'manually empty selection produces no reference requirement');
@@ -130,8 +141,8 @@ try {
     ] as $key=>$value)
         DB::table('settings')->updateOrInsert(['key'=>$key],
             ['value'=>$value,'updated_at'=>now()]);
-    $calls=0;
-    Http::fake(['https://1.1.1.1:8443/*'=>function($request)use(&$calls,$assetIds){
+    $calls=0;$modelPrompt='';
+    Http::fake(['https://1.1.1.1:8443/*'=>function($request)use(&$calls,$assetIds,&$modelPrompt){
         $calls++;
         $system=(string)($request['messages'][0]['content']??'');
         if(str_contains($system,'影视分镜资产匹配员'))
@@ -143,6 +154,7 @@ try {
                     ],
                 ])]
             ]]],200);
+        $modelPrompt=(string)($request['messages'][1]['content']??'');
         return Http::response(['choices'=>[[
             'message'=>['content'=>'视频里悟空指向一台摄像头，画面自然。']
         ]]],200);
@@ -173,6 +185,13 @@ try {
         !str_contains($output['prompt'],'请提供「悟空」图片') &&
         !str_contains($output['prompt'],'请提供「中维AOV太阳能球机」图片'),
         'prompt uses current checkbox POST values even before auto-save completes');
+    assertChoices(!str_contains($modelPrompt,'固定金色头箍和红色披风') &&
+        !str_contains($modelPrompt,'清亮略带俏皮的男声'),
+        'unchecked character facts do not leak into adapted prompt request');
+    $builder->generate($project,$shot,'kling',[$assetIds['悟空']]);
+    assertChoices($calls===3&&str_contains($modelPrompt,'固定金色头箍和红色披风')&&
+        str_contains($modelPrompt,'清亮略带俏皮的男声'),
+        'selected canonical asset facts reach the actual text-model request');
 
     // AI/network/JSON errors must not replace previous manual selections.
     Http::swap(new \Illuminate\Http\Client\Factory());
@@ -194,6 +213,12 @@ try {
         'created_at'=>now(),'updated_at'=>now(),
     ]);
     try{
+        $fixedId=DB::table('assets')->insertGetId([
+            'project_id'=>$generatedId,'type'=>'character','name'=>'悟空',
+            'description'=>'原设定：金色头箍','voice_description'=>'原设定：清亮男声',
+            'source_kind'=>'generate','image_status'=>'pending',
+            'created_at'=>now(),'updated_at'=>now(),
+        ]);
         DB::table('generation_jobs')->insert([
             'project_id'=>$generatedId,'kind'=>'shots','status'=>'queued',
             'attempts'=>0,'request_script'=>'悟空在大棚展示设备',
@@ -235,6 +260,11 @@ try {
             'new storyboard generation completed');
         $createdShots=DB::table('shots')->where('project_id',$generatedId)->orderBy('sequence')->get();
         $createdAssets=DB::table('assets')->where('project_id',$generatedId)->get();
+        $fixedAsset=$createdAssets->firstWhere('name','悟空');
+        assertChoices((int)$fixedAsset->id===$fixedId &&
+            $fixedAsset->description==='原设定：金色头箍' &&
+            $fixedAsset->voice_description==='原设定：清亮男声',
+            'regeneration preserves established character ID, visual and voice facts');
         $shotSelections=ShotAssetSelection::forProject($generatedId,$createdShots,$createdAssets);
         assertChoices($createdShots->count()===2 &&
             $shotSelections[(string)$createdShots[0]->id]['mode']==='ai' &&

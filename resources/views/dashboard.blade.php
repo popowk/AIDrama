@@ -28,17 +28,6 @@
 <option value="1">允许背景音乐</option>
 </select></label>
 </div>
-<details class="creative-skill-picker"><summary>创作技能库（可选 · 按生成类型组合提示词）</summary>
-<input type="hidden" name="skills_present" value="1">
-<div class="creative-skill-options">
-@foreach($creativeSkills as $key=>$skill)
-<label class="creative-skill-option">
-<input type="checkbox" name="skill_keys[]" value="{{ $key }}" @checked(in_array($key,['continuity','story_order','quality_check'],true))>
-<span><strong>{{ $skill['label'] }}</strong><small>{{ $skill['description'] }}</small></span>
-</label>
-@endforeach
-</div>
-</details>
 <p class="hint">短视频模式将优先安排角色边做动作边说话，并按时长合并同一场景内可连续的镜头；不自动生成字幕。</p>
 <label>创作形式<select name="script_mode"><option value="auto" selected>自动识别纯口播 / 文案＋口播</option><option value="talking">纯口播</option><option value="mixed">文案＋口播</option></select></label>
 <label>原稿类型<select name="input_kind" id="new-input-kind"><option value="script">完整剧本</option><option value="storyboard">已有分镜表格（先逐镜扩写剧本）</option></select></label>

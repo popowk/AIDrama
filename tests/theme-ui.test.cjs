@@ -95,7 +95,7 @@ assert.ok(lightRule.includes('color-scheme:light'));
 assert.ok(css.includes('@media(prefers-color-scheme:light){:root:not([data-theme])'));
 const tokens=rule=>new Set([...rule.matchAll(/(--[\w-]+):/g)].map(x=>x[1]));
 assert.deepEqual([...tokens(darkRule)].sort(),[...tokens(lightRule)].sort(),'all dark palette tokens have a light counterpart');
-for(const token of ['--panel-bg','--field-bg','--shot-bg','--prompt-bg','--modal-bg','--image-bg','--danger-bg','--success-bg','--selected-bg','--option-bg']){
+for(const token of ['--panel-bg','--field-bg','--shot-bg','--prompt-bg','--modal-bg','--image-bg','--danger-bg','--success-bg','--selected-bg']){
     assert.ok(css.includes('var('+token+')'),'missing themed component: '+token);
 }
 assert.ok(!css.slice(css.indexOf('*{box-sizing')).match(/#[0-9a-fA-F]{3,8}\b|rgba?\([^)]*\)/),'component rules must use theme tokens instead of hard-coded dark colors');

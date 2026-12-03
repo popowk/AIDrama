@@ -2,7 +2,7 @@
 namespace App\Services;
 
 /**
- * Built-in textual style & craft skills. Data, never executable code:
+ * Built-in visual styles. Data, never executable code:
  * these entries can be selected per project and composed into AI prompts.
  * The input and identity constraints are still enforced elsewhere.
  */
@@ -71,82 +71,16 @@ class CreativeLibrary
         ],
     ];
 
-    public const SKILLS=[
-        'continuity'=>[
-            'label'=>'角色与场景连续性锁','stages'=>['script','image','video'],
-            'description'=>'相邻镜头沿用明确的服装、材质、发型与物品位置',
-            'prompt'=>'建立角色与场景连续性锁：角色外观、发型、服装、配饰、场景布局、关键道具位置和光线方向应保持跨镜一致；如有变化，必须由剧情动作解释。',
-        ],
-        'story_order'=>[
-            'label'=>'剧本动作时序拆镜','stages'=>['script','video'],
-            'description'=>'动作、说话、转场分开，不遗漏先后顺序',
-            'prompt'=>'把先发生的动作与之后的台词分开说明：每镜交代起始状态、动作顺序、说话角色和结束状态；禁止把本应先完成的动作放到台词之后。',
-        ],
-        'character_sheet'=>[
-            'label'=>'角色三视图规范','stages'=>['image'],
-            'description'=>'正面、侧面、背面统一角色的细节',
-            'prompt'=>'人物资产应同画布展示正面、完整侧面与背面三视图；人物必须从头至脚完整入框，站姿自然，三面比例、服装与头饰完全一致，并留足安全边距。',
-        ],
-        'scene_establishing'=>[
-            'label'=>'场景建立镜头','stages'=>['image','video'],
-            'description'=>'广角展现动线、出入口和景深层次',
-            'prompt'=>'场景资产优先清楚交代空间全貌、出入口、主体建筑、道路与视觉动线；光线方向统一，前中后景清楚，避免人物无关闯入。',
-        ],
-        'prop_design'=>[
-            'label'=>'道具结构展示','stages'=>['image'],
-            'description'=>'突出普通道具轮廓、材质与使用结构',
-            'prompt'=>'道具资产突出单件主物体，镜头 3/4 视角或正侧剖面，比例结构可信，关键接口、材质与功能关系清楚；不自行创作品牌 Logo 或虚构参数。',
-        ],
-        'cinematic_camera'=>[
-            'label'=>'电影景别与运镜','stages'=>['script','image','video'],
-            'description'=>'在每镜写明景别、机位、摄影机方向与光线',
-            'prompt'=>'优先明确景别、机位高度、镜头视角、透视和光线动机；每个镜头只使用可执行的运镜，不用互相冲突的摇镜、推镜和跟拍描述。',
-        ],
-        'screen_text'=>[
-            'label'=>'字幕与画面信息安全区','stages'=>['script','image','video'],
-            'description'=>'重要主体避开文字区域，屏幕文字由后期叠加',
-            'prompt'=>'重要主体留出画面安全边距及需要的字幕位置；屏幕信息只写用户明确指定的文字。能由后期添加的精确信息不要交给图像模型胡乱描绘。',
-        ],
-        'quality_check'=>[
-            'label'=>'画面质量审查','stages'=>['image','video'],
-            'description'=>'检查比例、构图、主体完整、素材一致性',
-            'prompt'=>'最终输出检查：尺寸和指定方向是否正确、主要主体是否完整、人物四肢及三视图没有裁切、无额外角色与错误标识；和前后镜头的造型、光源和材质保持一致。',
-        ],
-    ];
-
     public static function styles():array{return (new LibraryUpdater())->activeItems('styles');}
-    public static function skills():array{return (new LibraryUpdater())->activeItems('skills');}
 
     public static function stylePrompt(?string $key):string
     {
         return (string)(self::styles()[$key??'custom']['prompt']??'');
     }
 
-    public static function skillIds(mixed $value):array
-    {
-        if(is_string($value))$value=json_decode($value,true);
-        if(!is_array($value))return [];
-        return array_values(array_unique(array_filter($value,
-            static fn($id)=>is_string($id)&&array_key_exists($id,self::skills()))));
-    }
-
-    public static function skillPrompt(mixed $value,string $stage):string
-    {
-        $text=[];
-        foreach(self::skillIds($value) as $id) {
-            $entry=self::skills()[$id];
-            if(in_array($stage,$entry['stages'],true))$text[]=$entry['prompt'];
-        }
-        return implode("\n",$text);
-    }
-
     public static function projectContext(object $project,string $stage):string
     {
-        $parts=[];
         $style=self::stylePrompt($project->style_preset??'custom');
-        if($style!=='')$parts[]="风格细化：".$style;
-        $skills=self::skillPrompt($project->creative_skills??null,$stage);
-        if($skills!=='')$parts[]="项目选用技能：\n".$skills;
-        return implode("\n",$parts);
+        return $style!==''?'风格细化：'.$style:'';
     }
 }
