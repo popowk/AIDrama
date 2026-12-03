@@ -50,11 +50,12 @@ class UpdateController
         }
     }
     public function status(ReleaseManager $manager): JsonResponse {
-        try {return response()->json($manager->status());}
+        try {return response()->json($manager->status())->header('Cache-Control','private, no-store');}
         catch(\Throwable $e){return response()->json(['error'=>'无法读取更新状态'],503);}
     }
-    public function apply(ReleaseManager $manager): JsonResponse {
-        try {return response()->json($manager->apply());}
+    public function apply(Request $request,ReleaseManager $manager): JsonResponse {
+        $v=$request->validate(['attempt_id'=>'nullable|string|regex:/^[a-f0-9]{32}$/D']);
+        try {return response()->json($manager->apply($v['attempt_id']??null));}
         catch(\Throwable $e) {
             return response()->json(['status'=>'failed','error'=>$e instanceof RuntimeException?$e->getMessage():'更新失败，请检查服务器日志'],422);
         }
