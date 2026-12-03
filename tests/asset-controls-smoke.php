@@ -154,6 +154,47 @@ try {
     $blocked=$api->generate($id,$byType['prop'],new \App\Services\ImageEngine());
     assertControls($blocked->getStatusCode()===422,
         'archived asset cannot trigger paid image generation');
+    // Cleanup fixtures: current, folded, and historical originals must
+    // survive even when old; only unreferenced immutable files can be deleted.
+    $storage=\Illuminate\Support\Facades\Storage::disk('local');
+    $paths=[];
+    foreach(['current','folded','historical','unused','recent'] as $kind){
+        $paths[$kind]='projects/'.$id.'/assets/'.bin2hex(random_bytes(16)).'.png';
+        $storage->put($paths[$kind],'fixture-'.$kind);
+        if($kind!=='recent')touch($storage->path($paths[$kind]),time()-40*86400);
+    }
+    try{
+        DB::table('assets')->where('id',$scene)->update(['file_path'=>$paths['historical']]);
+        DB::transaction(fn()=>\App\Services\ProjectSnapshots::capture($id));
+        DB::table('assets')->where('id',$scene)->update(['file_path'=>$paths['current']]);
+        DB::table('assets')->where('id',$byType['prop'])->update(['file_path'=>$paths['folded']]);
+        $scan=\App\Services\ProjectImageCleanup::run($id,false);
+        assertControls($scan['files']===1&&$storage->exists($paths['unused']),
+            'cleanup preview never deletes files and excludes referenced/recent originals');
+        DB::table('assets')->where('id',$scene)->update(['image_status'=>'generating']);
+        $blocked=false;
+        try{\App\Services\ProjectImageCleanup::run($id,true);}
+        catch(RuntimeException $e){$blocked=true;}
+        assertControls($blocked&&$storage->exists($paths['unused']),'active image jobs prevent cleanup');
+        DB::table('assets')->where('id',$scene)->update(['image_status'=>'ready']);
+        $badId=DB::table('project_snapshots')->insertGetId([
+            'project_id'=>$id,'reason'=>'before_regeneration','shot_count'=>0,'asset_count'=>0,
+            'payload'=>'invalid','created_at'=>now(),'updated_at'=>now(),
+        ]);
+        $blocked=false;
+        try{\App\Services\ProjectImageCleanup::run($id,true);}
+        catch(RuntimeException $e){$blocked=true;}
+        assertControls($blocked&&$storage->exists($paths['unused']),'malformed history fails closed');
+        DB::table('project_snapshots')->where('id',$badId)->delete();
+        $cleaned=\App\Services\ProjectImageCleanup::run($id,true);
+        assertControls($cleaned['deleted']===1&&!$storage->exists($paths['unused']),
+            'only old unreferenced original deleted');
+        foreach(['current','folded','historical','recent'] as $kind)
+            assertControls($storage->exists($paths[$kind]),'cleanup protects '.$kind.' file');
+    }finally{
+        foreach($paths as $path)$storage->delete($path);
+    }
+
     echo "Independent type prompts, asset overrides, reversible archive and regeneration preservation passed\n";
 }finally {
     DB::table('projects')->where('id',$id)->delete();
