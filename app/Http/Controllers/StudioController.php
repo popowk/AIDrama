@@ -96,7 +96,8 @@ class StudioController
             $shotReferences[(string)$shot->id]=ShotAssetSelection::references($project,$shot,$selected);
         }
         $savedPrompts=ShotPromptResults::forShots($shots->pluck('id')->all());
-        return view('project',compact('project','shots','assets','total','stylePresets','scriptSegments','archivedAssets','allAssets','snapshots','shotReferences','shotSelections','savedPrompts'));
+        $referenceSupported=\App\Services\ImageEngine::referenceSupported();
+        return view('project',compact('project','shots','assets','total','stylePresets','scriptSegments','archivedAssets','allAssets','snapshots','shotReferences','shotSelections','savedPrompts','referenceSupported'));
     }
     public function previewStoryboard(Request $request,int $id) {
         $this->project($id);

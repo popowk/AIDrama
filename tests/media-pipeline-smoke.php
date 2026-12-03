@@ -108,6 +108,45 @@ DB::table('settings')->updateOrInsert(['key'=>'ai.text.model'],[
 DB::table('settings')->updateOrInsert(['key'=>'ai.text.api_base'],[
     'value'=>'https://api.openai.com/v1','updated_at'=>now(),
 ]);
+// Official synchronous reference regeneration uploads only the selected
+// generated original; failure must not replace the existing private image.
+foreach(['ai.image.api_base'=>'https://api.openai.com/v1','ai.image.model'=>'gpt-image-2',
+         'ai.image.api_key'=>Crypt::encryptString('ci-reference-key')] as $k=>$v)
+    DB::table('settings')->updateOrInsert(['key'=>$k],['value'=>$v,'updated_at'=>now()]);
+assertMedia(ImageEngine::referenceSupported(),'official GPT Image reference capability');
+$original=DB::table('assets')->where('id',$scene)->first()->file_path;
+$originalBytes=Storage::disk('local')->get($original);
+$referenceCalls=0;
+Http::swap(new \Illuminate\Http\Client\Factory());
+Http::fake(function($request)use(&$referenceCalls,$originalBytes){
+    $referenceCalls++;
+    assertMedia(str_ends_with($request->url(),'/images/edits')&&
+        str_contains($request->body(),$originalBytes)&&str_contains($request->body(),'gpt-image-2'),
+        'multipart reference edit sends original bytes to documented endpoint');
+    return Http::response(['data'=>[['b64_json'=>base64_encode($originalBytes)]]],200);
+});
+$referenceResult=$controller->generateReference($id,$scene,new ImageEngine());
+assertMedia($referenceResult->getStatusCode()===200&&$referenceCalls===1,
+    'explicit reference generation makes exactly one model request');
+$afterReference=DB::table('assets')->where('id',$scene)->first()->file_path;
+assertMedia($afterReference!==$original&&Storage::disk('local')->exists($original),
+    'original image retained after reference result is saved');
+Http::swap(new \Illuminate\Http\Client\Factory());
+Http::fake(function($request)use(&$referenceCalls){
+    $referenceCalls++;
+    assertMedia(str_ends_with($request->url(),'/images/edits'),'never fall back to paid text-only generation');
+    return Http::response(['error'=>'simulated edit failure'],400);
+});
+$failedReference=$controller->generateReference($id,$scene,new ImageEngine());
+assertMedia($failedReference->getStatusCode()===422&&$referenceCalls===2&&
+    DB::table('assets')->where('id',$scene)->value('file_path')===$afterReference,
+    'failed edit retains previous image without automatic second call');
+assertMedia($controller->generateReference($id,$brand,new ImageEngine())->getStatusCode()===422&&
+    $referenceCalls===2,'brand reference edits blocked before provider call');
+DB::table('settings')->where('key','ai.image.api_base')->update(['value'=>'https://example.com/v1']);
+assertMedia(!ImageEngine::referenceSupported()&&
+    $controller->generateReference($id,$scene,new ImageEngine())->getStatusCode()===422&&
+    $referenceCalls===2,'unknown gateway reference protocol never guessed');
 // chatgpt2api native 3.x: idempotent submission, remote status polling,
 // recoverable completion, and private image storage without synchronous waits.
 DB::table('settings')->updateOrInsert(['key'=>'ai.image.delivery'],[

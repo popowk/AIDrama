@@ -175,6 +175,9 @@
 </form>
 @if($a->source_kind!=='upload')
 <button class="button outline asset-generate" data-asset-id="{{ $a->id }}" data-has-image="{{ $a->file_path?'1':'0' }}" data-generate-url="{{ route('asset.generate',[$project->id,$a->id],false) }}" data-status-url="{{ route('asset.status',[$project->id,$a->id],false) }}" type="button" onclick="generateAsset(this,{{ $project->id }},{{ $a->id }})" @disabled($a->image_status==='generating'||$a->is_archived||$project->status==='generating')>{{ $a->file_path?'重新生成图片':'AI 生成图片' }}</button>
+@if($referenceSupported??false)
+<button class="button outline asset-reference-generate" data-reference="1" data-generate-url="{{ route('asset.generateReference',[$project->id,$a->id],false) }}" type="button" onclick="generateAsset(this,{{ $project->id }},{{ $a->id }})" @if(!$a->file_path) hidden @endif @disabled(!$a->file_path||$a->image_status==='generating'||$a->is_archived||$project->status==='generating')>参考原图重生成</button>
+@endif
 @endif
 </div>
 </div>
@@ -766,6 +769,8 @@ async function toggleAssetFold(form){
     if(ratioField)ratioField.disabled=!canEdit;
     const generateButton=shell.querySelector('.asset-generate');
     if(generateButton)generateButton.disabled=!canEdit;
+    const refButton=shell.querySelector('.asset-reference-generate');
+    if(refButton)refButton.disabled=!canEdit||refButton.hidden;
     const foldLabel=shell.querySelector('.asset-fold-label');
     if(foldLabel)foldLabel.textContent=archived?'已折叠 · 不参与生图':'';
     form.action=archived?form.dataset.restoreUrl:form.dataset.archiveUrl;
@@ -872,6 +877,8 @@ function updateAssetPreview(id,result){
   preview.replaceChildren(trigger,original,link);
   const button=card.querySelector('.asset-generate');
   if(button){button.dataset.hasImage='1';button.textContent='重新生成图片';}
+  const reference=card.querySelector('.asset-reference-generate');
+  if(reference)reference.hidden=false;
   const upload=card.querySelector('.asset-upload button[type="submit"]');
   if(upload)upload.textContent='替换真实素材';
   card.dataset.pending='0';
@@ -968,6 +975,7 @@ document.querySelectorAll('.asset-prompt-form textarea').forEach(field=>{
 async function generateAsset(button,project,id,refresh=true){
   const card=document.getElementById('asset-'+id);
   if(button.disabled||card?.dataset.pending==='1'||card?.dataset.submitting==='1')return false;
+  if(button.dataset.reference==='1'&&!confirm('将把当前生成的原图发送给已配置的 OpenAI 官方图片接口作为参考，可能产生 API 费用。确认继续？'))return false;
   if(card)card.dataset.submitting='1';
   button.disabled=true;
   setAssetPendingControls(card,true);
@@ -1035,7 +1043,7 @@ async function generateAsset(button,project,id,refresh=true){
   }finally{
     if(card)card.dataset.submitting='0';
     setAssetPendingControls(card,card?.dataset.pending==='1');
-    button.textContent=button.dataset.hasImage==='1'?'重新生成图片':original;
+    button.textContent=button.dataset.reference==='1'?original:(button.dataset.hasImage==='1'?'重新生成图片':original);
     syncAssetTotals();
     scheduleImagePoll(0);
   }
@@ -1051,8 +1059,8 @@ function setAssetPendingControls(card,pending){
   if(!card)return;
   const shell=card.closest('.asset-fold-card');
   const locked=pending||projectIsGenerating||shell?.dataset.archived==='1';
-  for(const field of shell?.querySelectorAll('.asset-generate,.asset-ratio-form select,.asset-prompt-form textarea,.asset-prompt-form button,.asset-prompt-reset button')||[])
-    field.disabled=locked;
+  for(const field of shell?.querySelectorAll('.asset-generate,.asset-reference-generate,.asset-ratio-form select,.asset-prompt-form textarea,.asset-prompt-form button,.asset-prompt-reset button')||[])
+    field.disabled=locked||(field.classList.contains('asset-reference-generate')&&field.hidden);
   const fold=shell?.querySelector('.asset-fold-action button');
   if(fold)fold.disabled=pending||projectIsGenerating;
 }

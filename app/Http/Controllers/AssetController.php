@@ -171,7 +171,12 @@ class AssetController
         return $reason.'（编号 '.$incident.'）';
     }
 
-    public function generate(int $id,int $asset,ImageEngine $engine)
+    public function generateReference(int $id,int $asset,ImageEngine $engine)
+    {
+        return $this->generate($id,$asset,$engine,true);
+    }
+
+    public function generate(int $id,int $asset,ImageEngine $engine,bool $reference=false)
     {
         [$project,$record]=$this->find($id,$asset);
         if($project->status==='generating')
@@ -187,6 +192,8 @@ class AssetController
 
         if($record->image_status==='generating')
             return response()->json(['status'=>'generating','message'=>'已存在图片生成任务；正在查询原任务，不会重复计费'],202);
+        if($reference&&(!ImageEngine::referenceSupported()||empty($record->file_path)))
+            return response()->json(['status'=>'error','error'=>'当前接口或资产不支持参考图重新生成。'],422);
 
         // An old successfully completed image is NOT a pending task. A
         // deliberate click on "重新生成图片" must create a NEW remote task
@@ -213,7 +220,8 @@ class AssetController
         $mode=DB::table('settings')->where('key','ai.image.delivery')->value('value');
         // The user-selected chatgpt2api 3.x task protocol is the default;
         // generic OpenAI-compatible image APIs can opt into legacy sync mode.
-        if($mode==='openai_sync')return $this->generateSync($id,$asset,$project,$record,$engine);
+        if($mode==='openai_sync')return $this->generateSync($id,$asset,$project,$record,$engine,$reference);
+        if($reference)return response()->json(['status'=>'error','error'=>'当前异步接口未确认支持参考图。'],422);
 
         $tasks=app(ChatgptImageTasks::class);
         try {$tasks->config();}
@@ -271,12 +279,13 @@ class AssetController
         }
     }
 
-    private function generateSync(int $id,int $asset,object $project,object $record,ImageEngine $engine)
+    private function generateSync(int $id,int $asset,object $project,object $record,ImageEngine $engine,bool $reference=false)
     {
         $claimed=DB::table('assets')->where('id',$asset)->where('project_id',$id)
             ->where('image_status',$record->image_status)
             ->where('image_task_id',$record->image_task_id)
             ->where('image_remote_status',$record->image_remote_status)
+            ->where('file_path',$record->file_path)
             ->where('source_kind','generate')->where('is_archived',false)
             ->where('image_status','!=','generating')->update([
                 'image_status'=>'generating','image_started_at'=>now(),
@@ -288,7 +297,7 @@ class AssetController
         ignore_user_abort(true);
         if(function_exists('set_time_limit'))@set_time_limit(260);
         try {
-            $data=$engine->generate($project,$record);
+            $data=$reference?$engine->generateWithReference($project,$record):$engine->generate($project,$record);
             $path='projects/'.$id.'/assets/'.bin2hex(random_bytes(16)).'.'.$data['extension'];
             if(!Storage::disk('local')->put($path,$data['data']))
                 throw new RuntimeException('无法保存生成图片，请检查私有存储目录权限');
