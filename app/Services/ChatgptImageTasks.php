@@ -30,41 +30,23 @@ class ChatgptImageTasks
             throw new RuntimeException('请先完整填写图片模型的 API Base URL、模型名称与 API Key');
         try {$key=Crypt::decryptString($encrypted);}
         catch(\Throwable $e){throw new RuntimeException('图片 API Key 解密失败，请在设置中重新保存');}
-        $parts=parse_url($base);
-        $host=is_array($parts)?strtolower((string)($parts['host']??'')):'';
-        if(!$parts||($parts['scheme']??'')!=='https'||!$host||
-           isset($parts['user'])||isset($parts['pass'])||
-           isset($parts['query'])||isset($parts['fragment'])||
-           (isset($parts['port'])&&(int)$parts['port']!==443)||
-           $host==='localhost'||str_ends_with($host,'.local')||
-           filter_var($host,FILTER_VALIDATE_IP))
-            throw new RuntimeException('图片 API 仅支持有效的公网 HTTPS 域名及默认 443 端口');
-        $this->checkPublicDns($host);
+        $endpoint=ModelEndpoint::parse($base);
+        $base=$endpoint['base'];
+        $host=$endpoint['host'];
+        $transport=ModelEndpoint::options($endpoint);
         $apiRoot=preg_replace('~/v1$~','',$base);
         if($apiRoot===$base)
             throw new RuntimeException('chatgpt2api 图片 API Base URL 需以 /v1 结尾');
         return $this->connection=[
-            'base'=>$base,'root'=>$apiRoot,'host'=>$host,'key'=>$key,'model'=>$model,
+            'base'=>$base,'root'=>$apiRoot,'host'=>$host,'origin'=>$endpoint['origin'],
+            'transport'=>$transport,'key'=>$key,'model'=>$model,
         ];
-    }
-
-    private function checkPublicDns(string $host):void
-    {
-        $records=@dns_get_record($host,DNS_A|DNS_AAAA);
-        if(!is_array($records)||!$records)
-            throw new RuntimeException('图片 API 域名无法解析，请检查 DNS');
-        foreach($records as $record) {
-            $ip=$record['ip']??$record['ipv6']??null;
-            if($ip&&!filter_var($ip,FILTER_VALIDATE_IP,
-                FILTER_FLAG_NO_PRIV_RANGE|FILTER_FLAG_NO_RES_RANGE))
-                throw new RuntimeException('图片 API DNS 返回内网或保留地址，拒绝访问');
-        }
     }
 
     private function client():\Illuminate\Http\Client\PendingRequest
     {
         return Http::withToken($this->config()['key'])->acceptJson()->asJson()
-            ->withoutRedirecting()->connectTimeout(8)->timeout(18);
+            ->withoutRedirecting()->withOptions($this->config()['transport'])->connectTimeout(8)->timeout(18);
     }
 
     private function error($response,string $operation):void
@@ -127,7 +109,7 @@ class ChatgptImageTasks
      * chatgpt2api often publishes http://localhost:3000/images/... when
      * behind a TLS-terminating reverse proxy. Never request that advertised
      * origin. Extract a narrowly validated image path and fetch it ONLY from
-     * the configured public HTTPS API origin on port 443.
+     * the configured public HTTPS API origin (including its configured port).
      *
      * Supports:
      *  - /images/... or /files/... relative links
@@ -145,7 +127,7 @@ class ChatgptImageTasks
             throw new RuntimeException('chatgpt2api 返回的图片 URL 为空、过长或含非法字符');
 
         if(str_starts_with($value,'/') && !str_starts_with($value,'//')) {
-            $parts=parse_url('https://'.$config['host'].$value);
+            $parts=parse_url($config['origin'].$value);
         }elseif(str_starts_with($value,'//')) {
             $parts=parse_url('https:'.$value);
         }else{
@@ -176,8 +158,7 @@ class ChatgptImageTasks
             throw new RuntimeException(
                 '图片结果的域名与配置的 API 域名不一致；请核对 chatgpt2api 的 image_storage.public_base_url'
             );
-        $this->checkPublicDns($config['host']);
-        return 'https://'.$config['host'].$path.($query!==''?'?'.$query:'');
+        return $config['origin'].$path.($query!==''?'?'.$query:'');
     }
 
     public function image(array $remoteTask):array
@@ -197,7 +178,7 @@ class ChatgptImageTasks
             // bearer tokens to file URLs, even on the same API host.
             $response=Http::accept('image/png,image/jpeg,image/webp')
                 ->withoutRedirecting()->connectTimeout(8)->timeout(26)
-                ->withOptions(['stream'=>true])->get($url);
+                ->withOptions(array_merge($this->config()['transport'],['stream'=>true]))->get($url);
             $this->error($response,'下载生成图片');
             $body=$response->toPsrResponse()->getBody();
             $bytes='';
