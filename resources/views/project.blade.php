@@ -970,6 +970,7 @@ async function generateAsset(button,project,id,refresh=true){
   if(button.disabled||card?.dataset.pending==='1'||card?.dataset.submitting==='1')return false;
   if(card)card.dataset.submitting='1';
   button.disabled=true;
+  setAssetPendingControls(card,true);
   syncAssetTotals();
   const original=button.textContent;
   const status=document.getElementById('asset-status-'+id);
