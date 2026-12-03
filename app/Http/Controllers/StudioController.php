@@ -3,6 +3,7 @@ namespace App\Http\Controllers;
 
 use App\Services\StoryboardEngine;
 use App\Services\PromptBuilder;
+use App\Services\ShotPromptResults;
 use App\Services\PromptPresets;
 use App\Services\CreativeLibrary;
 use App\Services\FrameProfile;
@@ -93,7 +94,8 @@ class StudioController
             $selected=$shotSelections[(string)$shot->id]['selected_ids']??[];
             $shotReferences[(string)$shot->id]=ShotAssetSelection::references($project,$shot,$selected);
         }
-        return view('project',compact('project','shots','assets','total','stylePresets','scriptSegments','archivedAssets','allAssets','snapshots','shotReferences','shotSelections'));
+        $savedPrompts=ShotPromptResults::forShots($shots->pluck('id')->all());
+        return view('project',compact('project','shots','assets','total','stylePresets','scriptSegments','archivedAssets','allAssets','snapshots','shotReferences','shotSelections','savedPrompts'));
     }
     public function previewStoryboard(Request $request,int $id) {
         $this->project($id);
@@ -766,8 +768,7 @@ class StudioController
             $selection=ShotAssetSelection::activeIds($id,$chosen['asset_ids']??[]);
         }
         try {
-            return response()->json(['target'=>$v['target'],
-                'prompt'=>$builder->generate($project,$item,$v['target'],$selection)]);
+            return response()->json(ShotPromptResults::generate($builder,$project,$item,$v['target'],$selection));
         }catch(RuntimeException $e){
             return response()->json(['message'=>$e->getMessage()],422);
         }

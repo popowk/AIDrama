@@ -75,7 +75,11 @@ try {
         'adapted video brief contains edited lines just once, not stale or duplicate dialogue');
 
     $fake=new class extends PromptBuilder {
+        public int $calls=0;
+        public bool $fail=false;
         public function generate(object $project,object $shot,string $target,?array $assetIds=null):string {
+            $this->calls++;
+            if($this->fail)throw new RuntimeException('CI simulated model failure');
             return $this->build($project,$shot,$target,$assetIds);
         }
     };
@@ -91,6 +95,50 @@ try {
         !str_contains($draftPayload['prompt'],'唐僧：我看到了。') &&
         DB::table('shots')->where('id',$shotId)->value('dialogue')===$saved->dialogue,
         'an unsaved combined edit drives prompt generation without changing stored shot');
+
+    // Cache only the exact effective inputs; the visible result is durable
+    // and a failed regeneration never erases the last successful prompt.
+    $cachedRequest=[
+        'title'=>'临时修改','shot_content'=>$draft,
+        'duration_seconds'=>6,'target'=>'seedance','asset_ids_present'=>1,
+    ];
+    $again=$controller->prompt($projectId,$shotId,combinedRequest($cachedRequest),$fake);
+    $againData=json_decode((string)$again->getContent(),true);
+    assertCombined($again->getStatusCode()===200 && ($againData['cached']??false) &&
+        $againData['prompt']===$draftPayload['prompt'] && $fake->calls===1,
+        'unchanged input reuses saved prompt without a second model call');
+    $savedResults=\App\Services\ShotPromptResults::forShots([$shotId]);
+    assertCombined(($savedResults[$shotId]['seedance']??null)===$draftPayload['prompt'],
+        'successful prompt is persisted by shot and target');
+    $changed=$cachedRequest;
+    $changed['duration_seconds']=7;
+    $key=['shot_id'=>$shotId,'target'=>'seedance'];
+    DB::table('shot_prompt_results')->where($key)->update([
+        'claim_token'=>str_repeat('a',32),'claimed_at'=>now(),
+    ]);
+    $busy=$controller->prompt($projectId,$shotId,combinedRequest($changed),$fake);
+    assertCombined($busy->getStatusCode()===422 && $fake->calls===1,
+        'another active generation blocks a duplicate paid request');
+    DB::table('shot_prompt_results')->where($key)->update([
+        'claim_token'=>null,'claimed_at'=>null,
+    ]);
+    $fake->fail=true;
+    $failed=$controller->prompt($projectId,$shotId,combinedRequest($changed),$fake);
+    $row=DB::table('shot_prompt_results')->where($key)->first();
+    assertCombined($failed->getStatusCode()===422 && $fake->calls===2 &&
+        $row->prompt===$draftPayload['prompt'] && $row->claim_token===null,
+        'failed generation retains last successful result and releases claim');
+    $fake->fail=false;
+    $updated=$controller->prompt($projectId,$shotId,combinedRequest($changed),$fake);
+    $updatedData=json_decode((string)$updated->getContent(),true);
+    assertCombined($updated->getStatusCode()===200 && $fake->calls===3 &&
+        !($updatedData['cached']??true) && str_contains($updatedData['prompt'],'7秒'),
+        'changed duration invalidates the cached prompt');
+    $changed['target']='kling';
+    $other=$controller->prompt($projectId,$shotId,combinedRequest($changed),$fake);
+    assertCombined($other->getStatusCode()===200 && $fake->calls===4 &&
+        count(\App\Services\ShotPromptResults::forShots([$shotId])[$shotId]??[])===2,
+        'platform-specific results are saved separately');
 
     $silentRes=$controller->saveShot(combinedRequest([
         'title'=>'空镜','shot_content'=>'监控画面：镜头缓缓扫过公路。',
