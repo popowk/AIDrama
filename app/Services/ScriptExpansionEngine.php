@@ -24,11 +24,9 @@ class ScriptExpansionEngine
         $base=rtrim($this->setting('ai.text.api_base') ?: $this->setting('ai.api_base') ?: 'https://api.openai.com/v1','/');
         $model=trim($this->setting('ai.text.model') ?: $this->setting('ai.model') ?: '');
         if($model==='')throw new RuntimeException('请先填写文本模型名称');
-        if(!preg_match('~^https://([a-zA-Z0-9.-]+)(?::443)?(?:/[a-zA-Z0-9._/-]*)?$~D',$base,$m)
-            || strtolower($m[1])==='localhost' || str_ends_with(strtolower($m[1]),'.local')
-            || filter_var($m[1],FILTER_VALIDATE_IP))
-            throw new RuntimeException('API 地址仅接受公网 HTTPS 域名（不允许 IP、内网或重定向）');
-
+        $endpoint=ModelEndpoint::parse($base);
+        $base=$endpoint['base'];
+        $transport=ModelEndpoint::options($endpoint);
         $system=PromptPresets::active('script')."\n".
             CreativeLibrary::stylePrompt($preset)."\n".
             CreativeLibrary::skillPrompt($skills,'script');
@@ -44,7 +42,7 @@ class ScriptExpansionEngine
             "segments 必须与输入逐项对应，sequence 从 1 连续编号。\n".
             "原始分镜表 JSON：\n".json_encode($rows,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
         $res=Http::withToken($apiKey)->acceptJson()->asJson()
-            ->withoutRedirecting()->connectTimeout(15)->timeout(145)
+            ->withoutRedirecting()->withOptions($transport)->connectTimeout(15)->timeout(145)
             ->retry(2,2000,static function($e):bool {
                 return $e instanceof \Illuminate\Http\Client\ConnectionException ||
                     ($e instanceof \Illuminate\Http\Client\RequestException &&
