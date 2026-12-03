@@ -152,7 +152,7 @@ try {
         'do not append the entire project inventory when no relevant asset appears');
 
     foreach([
-        'ai.text.api_base'=>'https://api.example.com/v1',
+        'ai.text.api_base'=>'https://1.1.1.1:8443/v1',
         'ai.text.api_key'=>Crypt::encryptString('ci-key'),
         'ai.text.model'=>'stub-text-model',
     ] as $key=>$value)
@@ -178,7 +178,7 @@ try {
             'action_before'=>'','estimated_seconds'=>4,'delivery'=>'conversation'],
     ];
     $apiCalls=0;
-    Http::fake(['https://api.example.com/*'=>function($request)use(&$apiCalls,$storyShots){
+    Http::fake(['https://1.1.1.1:8443/*'=>function($request)use(&$apiCalls,$storyShots){
         $apiCalls++;
         $system=(string)($request['messages'][0]['content']??'');
         if(str_contains($system,'专业视频提示词导演')){
