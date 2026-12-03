@@ -51,8 +51,8 @@
 <option value="reference" @selected($item['mode']==='reference')>公开指南参考版（可编辑）</option>
 <option value="custom" @selected($item['mode']==='custom')>我的自定义版</option>
 </select></label>
-<label>参考版提示词<textarea name="reference" rows="8" maxlength="25000" required>{{ $item['reference'] }}</textarea><span class="hint">修改后保存，即替换此分类的参考版提示词。</span></label>
-<label>自定义提示词<textarea name="custom" rows="8" maxlength="25000" placeholder="写入你自己的风格、分镜规范、镜头语言或素材约束…">{{ $item['custom'] }}</textarea><span class="hint">选择自定义模式后生效；可以留空，留空代表不附加这一类自定义提示词。</span></label>
+<label data-prompt-version="reference" @if($item['mode']!=='reference') hidden @endif>参考版提示词<textarea name="reference" rows="8" maxlength="25000" required @disabled($item['mode']!=='reference')>{{ $item['reference'] }}</textarea></label>
+<label data-prompt-version="custom" @if($item['mode']!=='custom') hidden @endif>自定义提示词<textarea name="custom" rows="8" maxlength="25000" placeholder="可留空" @disabled($item['mode']!=='custom')>{{ $item['custom'] }}</textarea></label>
 <button class="button primary" type="submit">保存并应用此类提示词</button>
 </form>
 <form method="post" action="{{ route('settings.prompts.reset',$kind) }}" class="prompt-reset" data-inline-settings="reset">@csrf
@@ -141,6 +141,21 @@ document.querySelectorAll('form[data-model-kind]').forEach(form=>{
   });
 });
 
+/* Only the selected version is visible and submitted. Keep other saved text intact. */
+function syncPromptVersion(form){
+  const mode=form.querySelector('select[name="mode"]')?.value;
+  form.querySelectorAll('[data-prompt-version]').forEach(panel=>{
+    const active=panel.dataset.promptVersion===mode;
+    panel.hidden=!active;
+    const editor=panel.querySelector('textarea');
+    if(editor)editor.disabled=!active;
+  });
+}
+document.querySelectorAll('form[data-inline-settings="prompt"]').forEach(form=>{
+  form.querySelector('select[name="mode"]').addEventListener('change',()=>syncPromptVersion(form));
+  syncPromptVersion(form);
+});
+
 /* Keep model configuration and all six prompt templates editable in place. */
 document.addEventListener('submit',async event=>{
   const form=event.target;
@@ -191,6 +206,7 @@ document.addEventListener('submit',async event=>{
       const reference=editor?.querySelector('textarea[name="reference"]');
       if(mode)mode.value='reference';
       if(reference)reference.value=String(data.reference??'');
+      if(editor)syncPromptVersion(editor);
       const badge=panel?.querySelector('.chip');
       if(badge)badge.textContent='参考版生效';
     }
