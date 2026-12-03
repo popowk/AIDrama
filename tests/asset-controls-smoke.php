@@ -82,6 +82,33 @@ try {
         DB::table('assets')->where('id',$byType['character'])->value('is_archived')==0,
         'restore keeps original ID');
 
+    // A batch status request exposes only active assets of its own project.
+    $foreign=DB::table('projects')->insertGetId([
+        'name'=>'Other project','script'=>'Other','style'=>'custom','status'=>'ready',
+        'shot_limit'=>15,'created_at'=>now(),'updated_at'=>now(),
+    ]);
+    try{
+        $foreignAsset=DB::table('assets')->insertGetId([
+            'project_id'=>$foreign,'type'=>'scene','name'=>'Other scene','description'=>'Other',
+            'source_kind'=>'generate','image_status'=>'pending','created_at'=>now(),'updated_at'=>now(),
+        ]);
+        $api->archive($id,$byType['prop']);
+        DB::table('assets')->where('id',$scene)->update([
+            'image_status'=>'generating','image_started_at'=>now(),'image_poll_after'=>now()->addSeconds(60),
+        ]);
+        $states=$api->batchStatus(Request::create('/','POST',[
+            'ids'=>[$scene,$byType['character'],$byType['prop'],$foreignAsset],
+        ]),$id)->getData(true)['assets'];
+        assertControls(count($states)===2&&$states[$scene]['status']==='generating'&&
+            $states[$byType['character']]['status']==='pending'&&
+            !isset($states[$foreignAsset])&&!isset($states[$byType['prop']]),
+            'batch polling excludes foreign and archived assets and respects active leases');
+        DB::table('assets')->where('id',$scene)->update([
+            'image_status'=>'pending','image_started_at'=>null,'image_poll_after'=>null,
+        ]);
+        $api->restore($id,$byType['prop']);
+    }finally{DB::table('projects')->where('id',$foreign)->delete();}
+
     // The prior model output may omit a manually archived asset. Its
     // suppression and user settings must survive a full regeneration.
     $api->savePrompt(Request::create('/','POST',['prompt'=>'仅限道具的人工生图词']),$id,$byType['prop']);

@@ -88,7 +88,7 @@
 <div class="section-heading space" id="assets-panel"><h2>03 / 资产清单</h2>
 <button class="button ghost" id="generate-all-assets-btn" type="button"
   onclick="generateAllAssets(this,{{ $project->id }})"
-  @disabled(!$assets->contains(fn($a)=>$a->source_kind==='generate'))>一键生成普通资产图</button>
+  @disabled($project->status==='generating'||!$assets->contains(fn($a)=>$a->source_kind==='generate'&&!$a->file_path&&$a->image_status!=='generating'))>一键生成普通资产图</button>
 </div>
 <p id="batch-image-status" class="hint" role="status"></p>
 <p class="hint">chatgpt2api 3.x 异步模式：提交后可关闭页面，任务 ID 会保留；再次打开页面自动查询结果。批量操作只提交任务，不重复生图。</p>
@@ -737,7 +737,7 @@ function syncAssetTotals(){
   if(total)total.textContent=String(active);
   const generateAll=document.getElementById('generate-all-assets-btn');
   if(generateAll)
-    generateAll.disabled=!document.querySelector('.asset-fold-card:not(.is-archived) .asset-generate');
+    generateAll.disabled=projectIsGenerating||batchImageRunning||eligibleImageButtons().length===0;
 }
 
 async function toggleAssetFold(form){
@@ -966,8 +966,12 @@ document.querySelectorAll('.asset-prompt-form textarea').forEach(field=>{
 // Keep a precise failure stage instead of surfacing opaque Safari exceptions
 // such as "The string did not match the expected pattern".
 async function generateAsset(button,project,id,refresh=true){
-  if(button.disabled)return false;
+  const card=document.getElementById('asset-'+id);
+  if(button.disabled||card?.dataset.pending==='1'||card?.dataset.submitting==='1')return false;
+  if(card)card.dataset.submitting='1';
   button.disabled=true;
+  setAssetPendingControls(card,true);
+  syncAssetTotals();
   const original=button.textContent;
   const status=document.getElementById('asset-status-'+id);
   if(status)status.textContent='正在请求图片模型，可能需要几分钟…';
@@ -1009,7 +1013,6 @@ async function generateAsset(button,project,id,refresh=true){
       updateAssetPreview(id,data);
     }else if(data.status==='generating'){
       success=true; // A durable remote task is accepted; completion is polled separately.
-      const card=document.getElementById('asset-'+id);
       if(card)card.dataset.pending='1';
       if(status)status.textContent=data.message||'图片任务已提交，自动查询生成结果';
     }else{
@@ -1026,70 +1029,120 @@ async function generateAsset(button,project,id,refresh=true){
     });
     // The server may still be generating after a browser/network disconnect.
     // Poll its status rather than silently submitting a duplicate paid call.
-    if(stage==='浏览器发送请求'||stage==='读取服务器响应') {
-      const card=document.getElementById('asset-'+id);
+    if(stage==='浏览器发送请求'||stage==='读取服务器响应'||stage==='解析 JSON 响应'||httpStatus>=500) {
       if(card)card.dataset.pending='1';
     }
   }finally{
-    button.disabled=false;
+    if(card)card.dataset.submitting='0';
+    setAssetPendingControls(card,card?.dataset.pending==='1');
     button.textContent=button.dataset.hasImage==='1'?'重新生成图片':original;
+    syncAssetTotals();
+    scheduleImagePoll(0);
   }
   return success;
 }
+let batchImageRunning=false;
+function eligibleImageButtons(){
+  return Array.from(document.querySelectorAll('.asset-fold-card:not(.is-archived) .asset-generate[data-has-image="0"]'))
+    .filter(button=>!button.disabled&&button.closest('.asset-media')?.dataset.pending!=='1'&&
+      button.closest('.asset-media')?.dataset.submitting!=='1');
+}
+function setAssetPendingControls(card,pending){
+  if(!card)return;
+  const shell=card.closest('.asset-fold-card');
+  const locked=pending||projectIsGenerating||shell?.dataset.archived==='1';
+  for(const field of shell?.querySelectorAll('.asset-generate,.asset-ratio-form select,.asset-prompt-form textarea,.asset-prompt-form button,.asset-prompt-reset button')||[])
+    field.disabled=locked;
+  const fold=shell?.querySelector('.asset-fold-action button');
+  if(fold)fold.disabled=pending||projectIsGenerating;
+}
 async function generateAllAssets(button,project){
-  const buttons=Array.from(document.querySelectorAll(
-    '.asset-fold-card:not(.is-archived) .asset-generate[data-has-image="0"]'
-  )).filter(item=>!item.disabled);
-  if(buttons.length===0){alert('当前没有待生成的普通资产');return;}
-  if(!confirm('将顺序生成 '+buttons.length+' 个普通资产，调用图片模型可能产生 API 费用。客户产品与 Logo 不会自动生成，确认继续？'))return;
-  button.disabled=true;
-  let done=0;
+  if(batchImageRunning||projectIsGenerating)return;
+  const buttons=eligibleImageButtons();
   const status=document.getElementById('batch-image-status');
-  for(const item of buttons){
-    if(status)status.textContent='正在生成 '+(done+1)+' / '+buttons.length+' 项普通资产…';
-    const ok=await generateAsset(item,project,Number(item.dataset.assetId),false);
-    if(ok)done++;
-  }
-  if(status)status.textContent='批量提交完成，已提交或生成 '+done+' / '+buttons.length+' 项；完成后将自动显示图片。';
-  button.disabled=false;
+  if(buttons.length===0){syncAssetTotals();return;}
+  if(!confirm('将顺序生成 '+buttons.length+' 个普通资产，调用图片模型可能产生 API 费用。客户产品与 Logo 不会自动生成，确认继续？'))return;
+  batchImageRunning=true;
   syncAssetTotals();
-}
-async function pollImageAsset(id,project){
-  const card=document.getElementById('asset-'+id);
-  if(!card||card.dataset.pending!=='1')return;
+  let done=0,skipped=0,failed=0,processed=0;
   try{
-    const button=card.querySelector('.asset-generate');
-    const url=button?.dataset.statusUrl;
-    if(!url)return;
-    const r=await fetch(url,{credentials:'same-origin',headers:{'Accept':'application/json'},cache:'no-store'});
-    if(!r.ok)return;
-    const data=await r.json();
-    const status=document.getElementById('asset-status-'+id);
-    if(data.status==='ready'){
-      updateAssetPreview(id,data);
-      if(button)button.disabled=false;
-      return;
+    for(const item of buttons){
+      if(status)status.textContent='正在处理 '+(++processed)+' / '+buttons.length+' 项普通资产…';
+      if(!eligibleImageButtons().includes(item)){skipped++;continue;}
+      if(await generateAsset(item,project,Number(item.dataset.assetId),false))done++;
+      else failed++;
     }
-    if(data.status==='generating'){
-      if(status)status.textContent=data.message||'图片正在服务器生成（'+(data.stage||'等待')+'），请不要重复提交';
-      if(button)button.disabled=true;
-    }else{
-      card.dataset.pending='0';
-      if(data.status==='error' && status)
-        status.textContent='图片生成失败（服务器）：'+(data.error||'可重新尝试');
-      if(button)button.disabled=false;
+    if(status)status.textContent='批量提交完成：成功 '+done+'，跳过 '+skipped+'，未确认或失败 '+failed+'。';
+  }finally{
+    batchImageRunning=false;
+    syncAssetTotals();
+    scheduleImagePoll(0);
+  }
+}
+const imagePollingEndpoint=@json(route('asset.batchStatus',[$project->id],false));
+let imagePollTimer=null,imagePollInFlight=false;
+function pendingImageCards(){
+  return Array.from(document.querySelectorAll('.asset-media[data-pending="1"]')).filter(card=>
+    card.dataset.submitting!=='1'&&card.closest('.asset-fold-card')?.dataset.archived!=='1');
+}
+function scheduleImagePoll(delay){
+  if(imagePollInFlight||imagePollTimer!==null||!pendingImageCards().length)return;
+  imagePollTimer=setTimeout(()=>{
+    imagePollTimer=null;
+    pollImageAssets();
+  },delay??(document.hidden?15000:4000));
+}
+function applyImageState(card,data){
+  if(card.dataset.pending!=='1'||card.dataset.submitting==='1')return;
+  const id=Number(card.id.replace('asset-',''));
+  const status=document.getElementById('asset-status-'+id);
+  if(data.status==='ready'){
+    updateAssetPreview(id,data);
+    setAssetPendingControls(card,false);
+  }else if(data.status==='generating'){
+    if(status)status.textContent=data.message||'图片正在生成（'+(data.stage||'等待')+'）';
+    setAssetPendingControls(card,true);
+  }else{
+    card.dataset.pending='0';
+    if(status){
+      if(data.status==='error')status.textContent='图片生成失败：'+(data.error||'可重新尝试');
+      else if(!data.has_image)status.textContent='待生成（未确认提交，请检查后重试）';
     }
-  }catch(e){console.warn('[AIDrama] Image status query failed',id,e?.name);}
+    setAssetPendingControls(card,false);
+  }
 }
-const assetProjectId=@json($project->id);
-const imageAssetCards=document.querySelectorAll('.asset-media');
-if(imageAssetCards.length){
-  const check=()=>imageAssetCards.forEach(card=>{
-    if(card.dataset.pending==='1' && card.closest('.asset-fold-card')?.dataset.archived!=='1')
-      pollImageAsset(Number(card.id.replace('asset-','')),assetProjectId);
-  });
-  check();setInterval(check,4000);
+async function pollImageAssets(){
+  if(imagePollInFlight)return;
+  const cards=pendingImageCards().slice(0,100);
+  if(!cards.length)return;
+  imagePollInFlight=true;
+  try{
+    const csrf=document.querySelector('meta[name="csrf-token"]')?.content;
+    const response=await fetch(imagePollingEndpoint,{
+      method:'POST',credentials:'same-origin',cache:'no-store',
+      headers:{'Accept':'application/json','Content-Type':'application/json','X-CSRF-TOKEN':csrf||''},
+      body:JSON.stringify({ids:cards.map(card=>Number(card.id.replace('asset-','')))})
+    });
+    if(!response.ok)throw new Error('HTTP '+response.status);
+    const result=await response.json();
+    for(const card of cards){
+      const id=card.id.replace('asset-','');
+      if(result.assets?.[id])applyImageState(card,result.assets[id]);
+    }
+  }catch(e){console.warn('[AIDrama] Batch image status query failed',e?.message);}
+  finally{
+    imagePollInFlight=false;
+    syncAssetTotals();
+    scheduleImagePoll();
+  }
 }
+document.addEventListener('visibilitychange',()=>{
+  if(imagePollTimer!==null){clearTimeout(imagePollTimer);imagePollTimer=null;}
+  scheduleImagePoll(document.hidden?15000:0);
+});
+pendingImageCards().forEach(card=>setAssetPendingControls(card,true));
+syncAssetTotals();
+scheduleImagePoll(0);
 const savedPrompts=@json($savedPrompts??[]);
 function markPromptStale(shot){
  const area=document.getElementById('prompt-'+shot);

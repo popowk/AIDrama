@@ -156,10 +156,10 @@ assertMedia((bool)preg_match('/^aidrama-[a-f0-9]{32}$/D',(string)$task->image_ta
 $again=$controller->generate($id,$asyncScene,new ImageEngine());
 assertMedia($again->getStatusCode()===202&&$taskSubmits===1,'repeat click cannot issue duplicate paid task');
 DB::table('assets')->where('id',$asyncScene)->update(['image_poll_after'=>now()->subSeconds(1)]);
-$progress=$controller->status($id,$asyncScene)->getData(true);
+$progress=$controller->batchStatus(\Illuminate\Http\Request::create('/','POST',['ids'=>[$asyncScene]]),$id)->getData(true)['assets'][$asyncScene];
 assertMedia($progress['status']==='generating'&&$progress['stage']==='running','first async poll returns running status');
 DB::table('assets')->where('id',$asyncScene)->update(['image_poll_after'=>now()->subSeconds(1)]);
-$completed=$controller->status($id,$asyncScene)->getData(true);
+$completed=$controller->batchStatus(\Illuminate\Http\Request::create('/','POST',['ids'=>[$asyncScene]]),$id)->getData(true)['assets'][$asyncScene];
 assertMedia($completed['status']==='ready','async image completes after polling');
 $final=DB::table('assets')->where('id',$asyncScene)->first();
 assertMedia(Storage::disk('local')->exists($final->file_path),'async image stored privately');

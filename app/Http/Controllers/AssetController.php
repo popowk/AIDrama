@@ -238,7 +238,7 @@ class AssetController
         }
         $claimed=$query->update([
             'image_task_id'=>$taskId,'image_status'=>'generating',
-            'image_started_at'=>now(),'image_poll_after'=>now()->addSeconds(4),
+            'image_started_at'=>now(),'image_poll_after'=>now()->addSeconds(25),
             'image_remote_status'=>'submitting','image_resume_attempted'=>false,
             'image_error'=>null,'updated_at'=>now(),
         ]);
@@ -315,6 +315,26 @@ class AssetController
         }
     }
 
+    public function batchStatus(Request $request,int $id)
+    {
+        $project=DB::table('projects')->where('id',$id)->first()??abort(404);
+        $v=$request->validate(['ids'=>'required|array|min:1|max:100','ids.*'=>'required|integer|min:1']);
+        $ids=array_values(array_unique($v['ids']));
+        $query=static fn()=>DB::table('assets')->where('project_id',$id)
+            ->where('is_archived',false)->whereIn('id',$ids);
+        // Bound each HTTP request to one potentially slow upstream operation.
+        // Other assets return their local state and are serviced fairly in later polls.
+        $due=$query()->where('image_status','generating')
+            ->where(function($q){
+                $q->whereNull('image_poll_after')->orWhere('image_poll_after','<=',now());
+            })->orderBy('image_poll_after')->orderBy('id')->first();
+        if($due)$this->status($id,(int)$due->id);
+        $states=[];
+        foreach($query()->get() as $record)
+            $states[(string)$record->id]=$this->imageState($record)->getData(true);
+        return response()->json(['assets'=>(object)$states])->header('Cache-Control','private, no-store');
+    }
+
     public function status(int $id,int $asset)
     {
         [$project,$record]=$this->find($id,$asset);
@@ -331,16 +351,22 @@ class AssetController
                         'image_started_at'=>null,'updated_at'=>now(),
                     ]);
                 $record=DB::table('assets')->where('id',$asset)->first();
+            }else{
+                DB::table('assets')->where('id',$asset)->where('project_id',$id)
+                    ->where('image_status','generating')->whereNull('image_task_id')
+                    ->update(['image_poll_after'=>now()->addSeconds(8)]);
             }
             return $this->imageState($record);
         }
 
         $taskId=(string)$record->image_task_id;
+        // A provider check plus image download can exceed the old six-second claim.
+        $lease=now()->addSeconds(65);
         $claimed=DB::table('assets')->where('id',$asset)->where('project_id',$id)
             ->where('image_task_id',$taskId)->where('image_status','generating')
             ->where(function($q){
                 $q->whereNull('image_poll_after')->orWhere('image_poll_after','<=',now());
-            })->update(['image_poll_after'=>now()->addSeconds(6)]);
+            })->update(['image_poll_after'=>$lease]);
         if(!$claimed)return $this->imageState($record);
 
         $tasks=app(ChatgptImageTasks::class);
@@ -424,6 +450,12 @@ class AssetController
                     'image_error'=>'正在重试查询或获取生成结果：'.$message,
                     'image_poll_after'=>now()->addSeconds(12),'updated_at'=>now(),
                 ]);
+        }finally{
+            // Release only our unchanged claim, never a newer worker's lease
+            // or the explicit retry delay written by an error handler.
+            DB::table('assets')->where('id',$asset)->where('project_id',$id)
+                ->where('image_task_id',$taskId)->where('image_status','generating')
+                ->where('image_poll_after',$lease)->update(['image_poll_after'=>now()->addSeconds(6)]);
         }
         return $this->imageState(DB::table('assets')->where('id',$asset)->first());
     }
