@@ -136,7 +136,7 @@ final class ShotAssetSelection
 
     /** Canonical asset facts for the text model, never a claim that image bytes
      * or voice samples are attached. Respect manual selections and archived assets. */
-    public static function promptContext(object $project,object $shot,?array $ids=null):string
+    public static function promptContext(object $project,object $shot,?array $ids=null,bool $includePrevious=true):string
     {
         $refs=self::references($project,$shot,$ids);
         if(!$refs)return '';
@@ -162,7 +162,7 @@ final class ShotAssetSelection
         // explicitly reference the same scene. The model decides if the
         // actual action requires direct continuity; never assume a tail
         // frame exists or demand it for an ordinary cut.
-        if($sceneIds&&isset($shot->sequence)&&(int)$shot->sequence>1){
+        if($includePrevious&&$sceneIds&&isset($shot->sequence)&&(int)$shot->sequence>1){
             $previous=DB::table('shots')->where('project_id',$project->id)
                 ->where('sequence',(int)$shot->sequence-1)->first();
             if($previous){
