@@ -165,7 +165,7 @@ class ReleaseManager
                 $data['attempt_id']='';
             }elseif($free&&in_array($data['status']??'',self::ACTIVE_STATES,true)){
                 $data['status']='failed';
-                $data['message']='上次更新进程已中断。已保留现有版本，请检查后重试。';
+                $data['message']='上次更新进程已中断。请检查当前版本和数据库迁移状态后重试。';
             }
             $data['current']=$this->current();
             $data['running_version']=basename(base_path());
@@ -189,7 +189,7 @@ class ReleaseManager
         $curl=curl_init($url);
         curl_setopt_array($curl,[
             CURLOPT_FILE=>$fp,CURLOPT_FOLLOWLOCATION=>true,CURLOPT_MAXREDIRS=>5,
-            CURLOPT_CONNECTTIMEOUT=>min(12,$remaining),CURLOPT_TIMEOUT=>min(100,$remaining),
+            CURLOPT_CONNECTTIMEOUT=>min(12,$remaining),CURLOPT_TIMEOUT=>min(150,$remaining),
             CURLOPT_SSL_VERIFYPEER=>true,CURLOPT_SSL_VERIFYHOST=>2,
             CURLOPT_USERAGENT=>'AIDrama-Web-Updater/1',
         ]);
@@ -239,7 +239,12 @@ class ReleaseManager
         $root=$this->root();
         $lock=@fopen($root.'/shared/update-process.lock','c');
         if(!$lock)throw new RuntimeException('无法打开更新进程锁');
-        if(!flock($lock,LOCK_EX|LOCK_NB)){
+        $claimed=false;
+        for($try=0;$try<3;$try++){
+            if(flock($lock,LOCK_EX|LOCK_NB)){$claimed=true;break;}
+            usleep(50000);
+        }
+        if(!$claimed){
             fclose($lock);
             return $this->status();
         }
