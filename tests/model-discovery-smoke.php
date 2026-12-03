@@ -103,4 +103,79 @@ verifyModel(count($seen)===$before,'unsafe origins cannot trigger HTTP requests'
 verifyModel(\App\Services\ModelEndpoint::parse('https://api.openai.com:443/v1/')['base']===$base,
     'canonical saved address treats explicit default port and trailing slash consistently');
 
+
+// Verify provider-specific paths without making external requests.
+$plansFor=static fn($url,$kind='text')=>\App\Services\ModelDiscoveryRoutes::plans(
+    \App\Services\ModelEndpoint::parse($url),$kind);
+foreach([
+    'https://api.openai.com'=>'https://api.openai.com/v1/models',
+    'https://api.deepseek.com'=>'https://api.deepseek.com/models',
+    'https://openrouter.ai'=>'https://openrouter.ai/api/v1/models',
+    'https://api.siliconflow.cn'=>'https://api.siliconflow.cn/v1/models',
+    'https://dashscope.aliyuncs.com'=>'https://dashscope.aliyuncs.com/compatible-mode/v1/models',
+    'https://api.groq.com'=>'https://api.groq.com/openai/v1/models',
+    'https://ark.cn-beijing.volces.com'=>'https://ark.cn-beijing.volces.com/api/v3/models',
+    'https://api.moonshot.cn/v1/chat/completions'=>'https://api.moonshot.cn/v1/models',
+    'https://1.1.1.1:8443/v1/models'=>'https://1.1.1.1:8443/v1/models',
+] as $input=>$url)
+    verifyModel($plansFor($input)[0]['url']===$url,'provider route '.$input);
+$gemini=$plansFor('https://generativelanguage.googleapis.com/v1beta');
+verifyModel(count($gemini)===2&&$gemini[0]['url']==='https://generativelanguage.googleapis.com/v1beta/openai/models'
+    &&$gemini[1]['protocol']==='gemini','Google compatible and native discovery');
+verifyModel(\App\Services\ModelDiscoveryRoutes::headers('gemini','ci-key')===['x-goog-api-key'=>'ci-key'],
+    'Gemini key header is not a URL query parameter');
+verifyModel(\App\Services\ModelDiscoveryRoutes::ids([
+    'models'=>[['name'=>'models/gemini-flash','supportedGenerationMethods'=>['generateContent']],
+        ['name'=>'models/embedding','supportedGenerationMethods'=>['embedContent']]],
+],'gemini','text')===['gemini-flash'],'native Gemini model response');
+$anthropic=$plansFor('https://api.anthropic.com');
+verifyModel($anthropic[0]['protocol']==='anthropic'&&!$anthropic[0]['compatible'],
+    'native Claude listing must not promise OpenAI generation compatibility');
+verifyModel(\App\Services\ModelDiscoveryRoutes::headers('anthropic','ci-key')['x-api-key']==='ci-key',
+    'Anthropic native auth');
+
+Http::swap(new \Illuminate\Http\Client\Factory());
+$probePaths=[];
+Http::fake(function($request)use(&$probePaths){
+    $probePaths[]=$request->url();
+    if($request->url()==='https://1.1.1.1:8443/api/v1/models')
+        return Http::response(['models'=>[['name'=>'gateway-chat'],['model'=>'gateway-image']]],200);
+    return Http::response(['error'=>'not found'],404);
+});
+$adapted=$service->discover('text','https://1.1.1.1:8443','ci-only-key');
+verifyModel($probePaths===[
+    'https://1.1.1.1:8443/models','https://1.1.1.1:8443/v1/models',
+    'https://1.1.1.1:8443/api/v1/models',
+]&&$adapted['api_base']==='https://1.1.1.1:8443/api/v1'
+    &&$adapted['models']===['gateway-chat'],'bounded same-origin route fallback and base URL adaptation');
+
+Http::swap(new \Illuminate\Http\Client\Factory());
+$failedCalls=0;
+Http::fake(function($request)use(&$failedCalls){
+    $failedCalls++;
+    throw new \Illuminate\Http\Client\ConnectionException('cURL error 60: certificate verify failed, secret-test-value');
+});
+try{
+    $service->discover('text','https://1.1.1.1/v1','ci-only-key');
+    verifyModel(false,'TLS failure must not report successful detection');
+}catch(RuntimeException $e){
+    verifyModel(str_contains($e->getMessage(),'cURL 60')&&str_contains($e->getMessage(),'证书')
+        &&!str_contains($e->getMessage(),'secret-test-value')&&$failedCalls===1,
+        'safe classified TLS error without retry or leaking raw diagnostic text');
+}
+
+Http::swap(new \Illuminate\Http\Client\Factory());
+$redirectCalls=0;
+Http::fake(function($request)use(&$redirectCalls){
+    $redirectCalls++;
+    return Http::response('',302,['Location'=>'https://attacker.example/models']);
+});
+try{
+    $service->discover('text','https://1.1.1.1','ci-only-key');
+    verifyModel(false,'redirect must not be accepted');
+}catch(RuntimeException $e){
+    verifyModel($redirectCalls===1&&str_contains($e->getMessage(),'HTTP 302'),
+        'redirect is blocked, no forwarding of bearer token');
+}
+
 echo "Model /v1/models discovery, kind-aware selector, saved-key origin pinning and unsaved-key safety passed\n";

@@ -105,7 +105,7 @@ document.querySelectorAll('form[data-model-kind]').forEach(form=>{
   select.addEventListener('change',()=>{
     if(select.value){
       field.value=select.value;
-      status.textContent='已选择 '+select.value+'，点击“保存'+(kind==='image'?'图片':'文本')+'模型”后生效。';
+      status.textContent='已选择 '+select.value+'，点击“保存'+(kind==='image'?'图片':'文本')+'模型”后生效。模型列表不代表生成接口一定兼容。';
     }
   });
   allToggle.addEventListener('change',renderOptions);
@@ -116,22 +116,31 @@ document.querySelectorAll('form[data-model-kind]').forEach(form=>{
     }
     button.disabled=true;
     resetResults();
-    status.textContent='正在向当前 API 查询 /models，请检查接口是否支持…';
+    status.textContent='正在自动识别服务商并检测模型列表…';
+    const probeKey=apiKey.value;
     try{
       const response=await fetch(modelDetectionEndpoint,{
         method:'POST',credentials:'same-origin',cache:'no-store',
         headers:{'X-CSRF-TOKEN':modelDetectionCsrf,'Content-Type':'application/json','Accept':'application/json'},
-        body:JSON.stringify({kind,api_base:base,api_key:apiKey.value})
+        body:JSON.stringify({kind,api_base:base,api_key:probeKey})
       });
       const data=await response.json();
       if(!response.ok)throw new Error(data.error||data.message||'检测失败 HTTP '+response.status);
+      if(apiBase.value.trim()!==base||apiKey.value!==probeKey){
+        status.textContent='检测期间配置已修改，请重新检测。';return;
+      }
       detected=Array.isArray(data.all_models)?data.all_models:[];
       relevant=Array.isArray(data.models)?data.models:[];
       if(!relevant.length)throw new Error('接口没有返回可用模型名称，请手动填写');
       allLabel.hidden=detected.length<=relevant.length;
       renderOptions();
+      let adapted='';
+      if(data.generation_compatible!==false&&typeof data.api_base==='string'&&data.api_base!==base){
+        apiBase.value=data.api_base;
+        adapted='已自动适配 Base URL，保存配置后生效。';
+      }
       status.textContent='检测成功：'+relevant.length+' 个优先候选、'+detected.length+' 个全部模型。'
-        +'列表仅用于选取名称，不能证明模型具备当前接口能力。';
+        +adapted+(data.hint||'列表仅用于选取名称，不能证明模型具备当前接口能力。');
     }catch(error){
       resetResults();
       status.textContent='检测失败：'+(error?.message||String(error))+'。仍可手动填写模型名称。';

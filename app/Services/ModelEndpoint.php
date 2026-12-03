@@ -67,9 +67,14 @@ final class ModelEndpoint
         }
         if(!$public)throw new RuntimeException('API 域名没有可用的公网 DNS 记录');
         // Prefer IPv4 where both families are available for IPv4-only servers.
-        $ip=$public[0];
-        foreach($public as $candidate)if(!str_contains($candidate,':')){$ip=$candidate;break;}
-        $address=str_contains($ip,':')?'['.$ip.']':$ip;
+        $public=array_values(array_unique($public));
+        usort($public,static fn($a,$b)=>(int)str_contains($a,':')<=>(int)str_contains($b,':'));
+        $addresses=array_map(static fn($ip)=>str_contains($ip,':')?'['.$ip.']':$ip,$public);
+        // libcurl 7.59+ supports several validated addresses in one RESOLVE
+        // entry. This permits address fallback without unpinned DNS requests.
+        $version=curl_version();
+        $address=($version['version_number']??0)>=0x073b00
+            ?implode(',',array_slice($addresses,0,8)):$addresses[0];
         return ['verify'=>true,'proxy'=>'','curl'=>[
             CURLOPT_PROXY=>'',
             CURLOPT_RESOLVE=>[$endpoint['host'].':'.$endpoint['port'].':'.$address],

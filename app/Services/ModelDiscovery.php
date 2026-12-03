@@ -43,33 +43,46 @@ final class ModelDiscovery
             catch(\Throwable $e){throw new RuntimeException('已保存的 API Key 无法解密，请重新输入');}
         }
 
-        $request=Http::withToken($key)->acceptJson()->withoutRedirecting()
-            ->connectTimeout(6)->timeout(15)
-            ->withOptions(ModelEndpoint::options($endpoint));
-
-        try{$response=$request->get($base.'/models');}
-        catch(\Throwable $e){
-            throw new RuntimeException('无法连接模型列表接口，请检查 API 域名、网络和证书');
+        $transport=ModelEndpoint::options($endpoint);
+        $all=[];$used=null;$issues=[];
+        $deadline=microtime(true)+30;
+        foreach(ModelDiscoveryRoutes::plans($endpoint,$kind) as $plan){
+            $remaining=(int)ceil($deadline-microtime(true));
+            if($remaining<=0)break;
+            try{
+                $response=Http::withHeaders(ModelDiscoveryRoutes::headers($plan['protocol'],$key))
+                    ->acceptJson()->withoutRedirecting()
+                    ->connectTimeout(min(6,$remaining))->timeout(min(10,$remaining))
+                    ->withOptions($transport)->get($plan['url']);
+            }catch(\Illuminate\Http\Client\ConnectionException $e){
+                $issues[]=self::connectionIssue($e);
+                // Alternate URL paths cannot repair a failed connection to the
+                // exact same origin. Never disable TLS or retry on another host.
+                break;
+            }catch(\Throwable $e){
+                $issues[]='请求组件异常，请检查服务器 PHP cURL 和 CA 证书配置';
+                break;
+            }
+            $status=$response->status();
+            $route=(string)parse_url($plan['url'],PHP_URL_PATH);
+            if(!$response->successful()){
+                $issues[]=$route.'：HTTP '.$status;
+                if($status===429||($status>=300&&$status<400))break;
+                // Native and compatible Gemini endpoints use different auth.
+                // For other providers do not spray a rejected key over routes.
+                if(in_array($status,[401,403],true)&&$endpoint['host']!=='generativelanguage.googleapis.com')break;
+                continue;
+            }
+            if(strlen($response->body())>1048576){
+                $issues[]=$route.'：模型列表响应过大';
+                break;
+            }
+            $all=ModelDiscoveryRoutes::ids($response->json(),$plan['protocol'],$kind);
+            if($all!==[]){$used=$plan;break;}
+            $issues[]=$route.'：未返回可识别的模型列表';
         }
-
-        if(!$response->successful())
-            throw new RuntimeException('模型列表检测失败（HTTP '.$response->status().'）。此服务商可能不支持 /models，可继续手动填写');
-        if(strlen($response->body())>1048576)
-            throw new RuntimeException('模型列表响应过大，已停止解析');
-        $list=$response->json('data');
-        if(!is_array($list))
-            throw new RuntimeException('API 未返回标准 data 模型列表，可手动输入模型名');
-
-        $ids=[];
-        foreach(array_slice($list,0,500) as $entry) {
-            $id=is_array($entry)?($entry['id']??null):null;
-            if(!is_string($id))continue;
-            $id=trim($id);
-            if($id===''||mb_strlen($id)>191||preg_match('/[\x00-\x1f\x7f]/',$id))continue;
-            $ids[$id]=$id;
-        }
-        if(!$ids)throw new RuntimeException('模型列表为空，暂时无法选择，请手动输入模型名称');
-        $all=array_values($ids);
+        if(!$used)
+            throw new RuntimeException('模型列表检测未成功（'.implode('；',array_unique($issues)).'）。请核对服务商的 Base URL、密钥及模型列表权限');
         $imageName=static fn(string $id):bool=>(bool)preg_match(
             '/gpt[-_.]?image|dall[-_.]?e|image|imagen|flux|seedream|ideogram|qwen[-_.]?image/i',$id
         );
@@ -80,7 +93,37 @@ final class ModelDiscovery
             'models'=>$relevant,
             'all_models'=>$all,
             'kind'=>$kind,
-            'hint'=>count($all).' 个接口报告的模型。列表仅证明模型名称已公开，不代表一定支持当前生图/文本操作。',
+            'api_base'=>$used['base'],
+            'protocol'=>$used['protocol'],
+            'generation_compatible'=>$used['compatible'],
+            'hint'=>$used['compatible']
+                ?count($all).' 个接口报告的模型；实际生成仍取决于服务商的接口能力及权限。'
+                :'已检测原生 Anthropic 模型列表；当前生成模块需要 OpenAI 兼容接口，不能直接使用原生 Messages API。',
         ];
+    }
+
+    private static function connectionIssue(\Throwable $error):string
+    {
+        // Only expose classified failures, never raw request URLs, keys or
+        // provider response contents.
+        $code=0;
+        for($e=$error;$e!==null;$e=$e->getPrevious()){
+            if(method_exists($e,'getHandlerContext')){
+                $context=$e->getHandlerContext();
+                if(!empty($context['errno'])){$code=(int)$context['errno'];break;}
+            }
+            if(preg_match('/cURL error (\d+)/i',$e->getMessage(),$m)){
+                $code=(int)$m[1];break;
+            }
+        }
+        $reason=match($code){
+            5,6=>'DNS 解析失败',
+            7=>'服务器连接失败或端口不可达',
+            28=>'连接或响应超时',
+            35,51,58,60,77,83,90,91=>'TLS 握手或证书验证失败，请检查证书链和服务器 CA',
+            52,55,56=>'远端连接中断',
+            default=>'网络连接失败，请检查服务器出站网络及 PHP cURL',
+        };
+        return $reason.($code?'（cURL '.$code.'）':'');
     }
 }
