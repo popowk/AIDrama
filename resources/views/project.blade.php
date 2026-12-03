@@ -91,6 +91,12 @@
   @disabled($project->status==='generating'||!$assets->contains(fn($a)=>$a->source_kind==='generate'&&!$a->file_path&&$a->image_status!=='generating'))>一键生成普通资产图</button>
 </div>
 <p id="batch-image-status" class="hint" role="status"></p>
+<details class="asset-cleanup">
+<summary class="small muted">存储清理</summary>
+<p class="hint">仅清理超过 30 天且当前资产和全部历史版本均未引用的图片。先扫描，再确认清理；每次最多 200 张。</p>
+<div class="button-row"><button class="button outline" type="button" id="scan-unused-images" onclick="cleanupProjectImages(false)">扫描无用图片</button><button class="button outline" type="button" id="apply-unused-images" onclick="cleanupProjectImages(true)" disabled>确认清理</button></div>
+<p id="image-cleanup-status" class="hint" role="status" aria-live="polite"></p>
+</details>
 <p class="hint">chatgpt2api 3.x 异步模式：提交后可关闭页面，任务 ID 会保留；再次打开页面自动查询结果。批量操作只提交任务，不重复生图。</p>
 <p class="hint">Logo、产品型号、产品外观必须上传原始素材；普通角色、场景和非品牌道具可使用图片模型生成。素材仅在管理员登录后可查看。</p>
 @if($allAssets->count())
@@ -1048,6 +1054,36 @@ async function generateAsset(button,project,id,refresh=true){
     scheduleImagePoll(0);
   }
   return success;
+}
+let cleanupRunning=false;
+let cleanupScan=null;
+async function cleanupProjectImages(apply){
+ const scan=document.getElementById('scan-unused-images');
+ const remove=document.getElementById('apply-unused-images');
+ const output=document.getElementById('image-cleanup-status');
+ if(cleanupRunning)return;
+ if(apply&&(!cleanupScan||!cleanupScan.files))return;
+ if(apply&&!confirm('确认清理本项目符合条件的无引用旧图片？执行前将重新核对当前资产与历史版本，最多清理 200 张。此操作不可撤销。'))return;
+ cleanupRunning=true;scan.disabled=true;remove.disabled=true;
+ output.textContent=apply?'正在重新核对引用并清理…':'正在扫描…';
+ try{
+  const res=await fetch(@json(route('project.images.cleanup',[$project->id],false)),{
+   method:'POST',credentials:'same-origin',cache:'no-store',
+   headers:{'Accept':'application/json','Content-Type':'application/json','X-CSRF-TOKEN':document.querySelector('meta[name="csrf-token"]')?.content||''},
+   body:JSON.stringify({apply})
+  });
+  const result=await res.json();
+  if(!res.ok)throw new Error(result.message||'HTTP '+res.status);
+  const mb=bytes=>(Number(bytes||0)/1048576).toFixed(2)+' MB';
+  if(apply){
+   cleanupScan=null;
+   output.textContent='已清理 '+result.deleted+' 张（'+mb(result.deleted_bytes)+'）'+(result.failed?'，跳过或失败 '+result.failed+' 张':'')+'。'+(result.limited?'仍可能有其他符合条件的图片，可再次扫描。':'');
+  }else{
+   cleanupScan=result;
+   output.textContent='发现 '+result.files+' 张可清理图片（'+mb(result.bytes)+'）。'+(result.limited?'本次仅显示前 200 张。':'');
+  }
+ }catch(e){cleanupScan=null;output.textContent='操作失败：'+e.message;}
+ finally{cleanupRunning=false;scan.disabled=false;remove.disabled=!cleanupScan?.files;}
 }
 let batchImageRunning=false;
 function eligibleImageButtons(){

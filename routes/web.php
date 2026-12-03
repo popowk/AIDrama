@@ -84,6 +84,8 @@ Route::middleware(RequireAdmin::class)->group(function() {
         ->middleware('throttle:20,1')->whereNumber('id')->whereNumber('asset')->name('asset.generate');
     Route::post('/projects/{id}/assets/{asset}/generate-reference',[AssetController::class,'generateReference'])
         ->middleware('throttle:20,1')->whereNumber('id')->whereNumber('asset')->name('asset.generateReference');
+    Route::post('/projects/{id}/assets/cleanup',[StudioController::class,'cleanupImages'])
+        ->middleware('throttle:5,1')->whereNumber('id')->name('project.images.cleanup');
     Route::post('/projects/{id}/assets/status',[AssetController::class,'batchStatus'])
         ->middleware('throttle:60,1')->whereNumber('id')->name('asset.batchStatus');
     Route::get('/projects/{id}/assets/{asset}/status',[AssetController::class,'status'])

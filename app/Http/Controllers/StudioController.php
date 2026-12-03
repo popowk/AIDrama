@@ -814,6 +814,13 @@ class StudioController
             return response()->json(['message'=>$e->getMessage()],422);
         }
     }
+    public function cleanupImages(Request $request,int $id)
+    {
+        $v=$request->validate(['apply'=>'required|boolean']);
+        try{return response()->json(\App\Services\ProjectImageCleanup::run($id,(bool)$v['apply']))->header('Cache-Control','private, no-store');}
+        catch(RuntimeException $e){return response()->json(['message'=>$e->getMessage()],409);}
+    }
+
     public function downloadShotMaterials(int $id,int $shot,Request $request,PromptBuilder $builder)
     {
         $project=$this->project($id);
