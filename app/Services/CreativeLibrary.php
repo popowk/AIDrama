@@ -2,7 +2,7 @@
 namespace App\Services;
 
 /**
- * Built-in textual style & craft skills. Data, never executable code:
+ * Built-in visual styles. Data, never executable code:
  * these entries can be selected per project and composed into AI prompts.
  * The input and identity constraints are still enforced elsewhere.
  */
