@@ -678,7 +678,7 @@ document.addEventListener('change',async event=>{
    form.dataset.savedIds=JSON.stringify(Array.from(saved));
    const mode=form.closest('.shot-reference-list')?.querySelector('.shot-selection-mode');
    if(mode)mode.textContent='人工已调整';
-   document.getElementById('prompt-'+shotId).value='';
+   markPromptStale(shotId);
    showShotAssetStatus(form,'✓ 已保存 '+saved.size+' 项参考资产；生成提示词时使用当前选择。');
  }catch(error){
    const previousIds=new Set(previous.map(Number));
@@ -717,7 +717,7 @@ async function recognizeShotAssets(shotId,projectId,button){
    setShotAssetChecks(shotId,data.selected_ids||[]);
    const mode=form.closest('.shot-reference-list')?.querySelector('.shot-selection-mode');
    if(mode)mode.textContent='AI 已识别 · 可人工调整';
-   document.getElementById('prompt-'+shotId).value='';
+   markPromptStale(shotId);
    showShotAssetStatus(form,'✓ AI 已识别 '+(data.selected_ids||[]).length+' 项，可继续勾选调整。');
  }catch(error){
    showShotAssetStatus(form,'AI 识别失败：'+(error.message||String(error)),true);
@@ -771,9 +771,8 @@ async function toggleAssetFold(form){
     form.action=archived?form.dataset.restoreUrl:form.dataset.archiveUrl;
     button.textContent=archived?'恢复资产':'移除 · 折叠';
     if(note)note.textContent='';
-    // Previously adapted prompts may still mention assets now folded.
-    // Clear them and require a fresh model-generated prompt on next click.
-    document.querySelectorAll('.prompt-output').forEach(area=>area.value='');
+    // Preserve the previous result but indicate it needs revalidation.
+    document.querySelectorAll('.prompt-output').forEach(area=>markPromptStale(area.id.replace('prompt-','')));
     document.querySelectorAll('.shot-reference-option[data-asset-id="'+id+'"]').forEach(option=>{
       option.hidden=archived;
       const field=option.querySelector('input[type="checkbox"]');
@@ -939,8 +938,7 @@ document.addEventListener('submit',async event=>{
       if(heading)heading.textContent=String(result.title??'');
       const duration=card.querySelector('.shot-head .chip');
       if(duration)duration.textContent=String(result.duration_seconds??'')+' 秒';
-      const prompt=card.querySelector('.prompt-output');
-      if(prompt)prompt.value='';
+      markPromptStale(card.id.replace('shot-',''));
       const text=card.querySelector('textarea[name="shot_content"]');
       if(text && typeof result.shot_content==='string'){
         text.value=result.shot_content;
@@ -1093,6 +1091,17 @@ if(imageAssetCards.length){
   check();setInterval(check,4000);
 }
 const savedPrompts=@json($savedPrompts??[]);
+function markPromptStale(shot){
+ const area=document.getElementById('prompt-'+shot);
+ const status=document.getElementById('prompt-status-'+shot);
+ if(area?.value&&status)status.textContent='内容或资产已调整；保留上次结果，点击生成检查更新。';
+}
+document.querySelectorAll('.prompt-output').forEach(area=>{if(area.value)expandPromptArea(area);});
+document.addEventListener('input',event=>{
+ const form=event.target.closest?.('form[data-inline-save="shot"]');
+ const card=form?.closest('.shot-card');
+ if(card)markPromptStale(card.id.replace('shot-',''));
+});
 function restoreSavedPrompt(shot){
  const type=document.getElementById('type-'+shot).value;
  const area=document.getElementById('prompt-'+shot);
