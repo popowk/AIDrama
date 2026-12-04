@@ -80,9 +80,11 @@ class ImageEngine
                 throw new RuntimeException('图片接口配置已改变，请重新确认参考图编辑。');
             if(!($asset->prompt_override??false))
                 $payload['prompt'].="\n以上一张实际输入图片为外貌、结构和画风参考，保持同一资产身份，按当前提示词调整。";
+            ModelUsage::reserve('image');
             $res=$client->attach('image',$reference['bytes'],'reference.'.$reference['extension'],
                 ['Content-Type'=>$reference['mime']])->post($base.'/images/edits',$payload);
         }else{
+            ModelUsage::reserve('image');
             $res=$client->asJson()->post($base.'/images/generations',$payload);
         }
         if(!$res->successful())
