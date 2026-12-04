@@ -2,6 +2,8 @@
 namespace App\Http\Controllers\Concerns;
 
 use App\Services\PromptPresets;
+use App\Services\AccountContext;
+use App\Services\ScopedSettings;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
@@ -12,7 +14,8 @@ use RuntimeException;
 trait ManagesStudioSettings
 {
     public function settings() {
-        $rows=DB::table('settings')->where('key','like','ai.%')->pluck('value','key');
+        $rows=ScopedSettings::models(true);
+        $account=AccountContext::account();
         $prompts=[];
         foreach(PromptPresets::VISIBLE_KINDS as $kind) {
             $label=PromptPresets::LABELS[$kind];
@@ -32,7 +35,9 @@ trait ManagesStudioSettings
             'imageModel'=>$rows['ai.image.model']??'',
             'imageDelivery'=>$rows['ai.image.delivery']??'chatgpt2api_tasks',
             'imageHasKey'=>!empty($rows['ai.image.api_key']??null),
-            'prompts'=>$prompts,
+            'prompts'=>$prompts,'account'=>$account,'effectiveModels'=>ScopedSettings::models(),
+            'groupTextReady'=>ScopedSettings::groupReady($account?->group_id,'text'),
+            'groupImageReady'=>ScopedSettings::groupReady($account?->group_id,'image'),
         ]);
     }
     public function savePromptSettings(Request $request) {
@@ -98,17 +103,22 @@ trait ManagesStudioSettings
         }
         $type=$v['kind'];
         $prefix='ai.'.$type.'.';
-        DB::transaction(function() use ($v,$prefix) {
+        $account=AccountContext::account();
+        // Changing an endpoint must never send its predecessor's stored key.
+        $own=ScopedSettings::models(true);
+        $storedBase=$own[$prefix.'api_base']??($type==='text'?($own['ai.api_base']??null):null);
+        $storedKey=$own[$prefix.'api_key']??($type==='text'?($own['ai.api_key']??null):null);
+        if($account&& !filled($v['api_key']??null)&&(!$storedKey||rtrim((string)$storedBase,'/')!==$v['api_base'])){
+            $message='请为个人模型填写对应的 API Key。';
+            if($request->expectsJson())return response()->json(['ok'=>false,'message'=>$message],422);
+            return back()->withErrors(['api_key'=>$message]);
+        }
+        DB::transaction(function() use ($v,$prefix,$account,$type) {
             $fields=['api_base'=>$v['api_base'],'model'=>$v['model']];
             if($v['kind']==='image')$fields['delivery']=$v['delivery']??'chatgpt2api_tasks';
-            foreach($fields as $k=>$value)
-                DB::table('settings')->updateOrInsert(['key'=>$prefix.$k],[
-                    'value'=>$value,'updated_at'=>now(),
-                ]);
-            if (filled($v['api_key']??null))
-                DB::table('settings')->updateOrInsert(['key'=>$prefix.'api_key'],[
-                    'value'=>Crypt::encryptString($v['api_key']),'updated_at'=>now(),
-                ]);
+            foreach($fields as $k=>$value)ScopedSettings::putPersonal($prefix.$k,$value);
+            if(filled($v['api_key']??null))ScopedSettings::putPersonal($prefix.'api_key',Crypt::encryptString($v['api_key']));
+            if($account)DB::table('accounts')->where('id',$account->id)->update([$type.'_source'=>'personal','updated_at'=>now()]);
         });
         $message=($type==='text'?'文本':'图片').'模型配置已保存。API Key 仅存储加密值，未输入新密钥则保留旧值。';
         if($request->expectsJson())return response()->json([
