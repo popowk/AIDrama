@@ -264,6 +264,15 @@ class AssetController
             return response()->json([
                 'status'=>'generating','message'=>'图片任务已提交，系统将自动查询并保存结果',
             ],202);
+        }catch(\App\Services\ModelQuotaExceeded $e){
+            // No request was sent. This newly claimed task may safely be released.
+            DB::table('assets')->where('id',$asset)->where('project_id',$id)
+                ->where('image_task_id',$taskId)->where('image_status','generating')->update([
+                    'image_status'=>'error','image_remote_status'=>'failed',
+                    'image_error'=>$e->getMessage(),'image_started_at'=>null,
+                    'image_poll_after'=>null,'updated_at'=>now(),
+                ]);
+            return response()->json(['status'=>'error','error'=>$e->getMessage()],422);
         }catch(\Throwable $e) {
             // A proxy timeout does NOT prove the provider failed to accept the
             // task. Keep the same client_task_id and reconcile it by polling.
@@ -460,6 +469,14 @@ class AssetController
                     }
                 }
             }
+        }catch(\App\Services\ModelQuotaExceeded $e){
+            // A prior task could already have been accepted. Keep its ID and
+            // do not convert an uncertain outcome into a fresh generation.
+            DB::table('assets')->where('id',$asset)->where('project_id',$id)->where('image_task_id',$taskId)
+                ->where('image_status','generating')->update([
+                    'image_status'=>'error','image_error'=>$e->getMessage(),
+                    'image_poll_after'=>null,'updated_at'=>now(),
+                ]);
         }catch(\Throwable $e) {
             $message=$this->imageError($id,$asset,$e);
             DB::table('assets')->where('id',$asset)->where('image_task_id',$taskId)
