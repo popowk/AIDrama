@@ -1,7 +1,7 @@
 @extends('layout')
 @section('title','程序更新')
 @section('content')
-<div class="headline"><div><div class="eyebrow">SYSTEM UPDATES</div><h1>检查更新</h1><p class="muted">从 GitHub 的 AIDrama 正式 Release 获取更新，保留数据库、API 密钥与创作素材。</p></div></div>
+<div class="headline"><h1>检查更新</h1></div>
 <section class="panel settings-panel">
 <h2>程序版本</h2>
 <div class="stats"><div><strong id="current-version">{{ $current }}</strong><small>当前版本</small></div><div><strong id="latest-version">—</strong><small>最新版本</small></div><div><strong id="update-state">待检查</strong><small>更新状态</small></div></div>
@@ -9,18 +9,14 @@
 <button class="button outline" type="button" id="check-update">检查更新</button>
 <button class="button primary" type="button" id="apply-update" disabled>一键更新</button>
 </div>
-<p id="update-message" class="muted" role="status" aria-live="polite">点击检查更新以查看最新版本。</p>
-<p class="hint">下载完整 ZIP → SHA256 校验 → 预备版本 → 数据库迁移 → 切换版本。不会通过脚本执行外部 shell 命令，也不依赖 symlink()。</p>
-<p class="hint">更新前建议在宝塔备份数据库。新版本若包含数据库变更，一键更新时会自动执行迁移；如果迁移失败，不会切换活动程序，但 MySQL 可能已执行部分结构变更。</p>
+<p id="update-message" class="muted" role="status" aria-live="polite"></p>
+<details><summary>数据库迁移与备份</summary><p class="hint">更新前请备份数据库。迁移失败可能留下部分数据库结构变更。</p></details>
 </section>
 <section class="panel settings-panel library-update-panel">
-<div class="section-heading"><h2>视觉风格库</h2><span class="chip">独立数据更新</span></div>
-<p class="hint">与程序版本分别检测。更新只下载 GitHub 官方仓库中经过校验的 JSON 文字提示词，不执行插件代码；不会删除自定义模板或历史项目。</p>
+<div class="section-heading"><h2>视觉风格库</h2></div>
 @foreach(['styles'=>'视觉风格库'] as $kind=>$label)
 <div class="library-update-row" data-library="{{ $kind }}">
     <div class="library-update-desc">
-        <strong>{{ $label }}</strong>
-        <p class="muted small">材质、色彩、灯光、镜头语言等描述性风格提示词</p>
         <p class="muted small">
           当前：<span class="library-current">{{ $libraryCurrent[$kind]['version'] }}</span>
           · 最新：<span class="library-latest">待检查</span>
@@ -31,8 +27,7 @@
     <button type="button" class="button primary library-apply" data-kind="{{ $kind }}" disabled>更新</button>
 </div>
 @endforeach
-<p id="library-message" class="hint" role="status" aria-live="polite">点击顶部「检查更新」会同时检查程序、视觉风格库，也可以单独检查。</p>
-<p class="hint">正在使用的项目会继续采用原有配置；更新库后，新发起的分镜或图片生成可使用更新后的规则。历史已生成图片不会被替换。</p>
+<p id="library-message" class="hint" role="status" aria-live="polite"></p>
 </section>
 <script>
 const checkBtn=document.getElementById('check-update');
@@ -139,7 +134,7 @@ checkBtn.addEventListener('click',async()=>{
 });
 applyBtn.addEventListener('click',async()=>{
  if(updating||!versionAvailable)return;
- if(!confirm('即将安装 GitHub 最新正式版，并自动执行所需数据库迁移。建议先在宝塔备份 MySQL。确认继续？'))return;
+ if(!confirm('即将安装 GitHub 最新正式版，并自动执行所需数据库迁移。请先备份 MySQL。迁移失败可能留下部分结构变更，确认继续？'))return;
  const id=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
  requestPending=true;settledAt=0;requestError='';
  startTracking(id);
