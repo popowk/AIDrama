@@ -57,6 +57,8 @@ test ! -e "$SMOKE/public/storage"
 test ! -e "$SMOKE/releases/$(cat "$SMOKE/shared/active-version")/.env"
 test ! -e "$SMOKE/releases/$(cat "$SMOKE/shared/active-version")/storage"
 curl -fsS -b "$COOKIE" -c "$COOKIE" http://127.0.0.1:18868/login > "$RUNNER_TEMP/login.html"
+grep -q 'data-theme-select aria-label="界面主题"' "$RUNNER_TEMP/login.html"
+if grep -Fq "@include('theme-control')" "$RUNNER_TEMP/login.html"; then echo 'Uncompiled theme include: login' >&2; exit 1; fi
 grep -q 'AIDrama' "$RUNNER_TEMP/login.html"
 TOKEN_LOGIN="$(sed -n 's/.*name="_token" value="\([^"]*\)".*/\1/p' "$RUNNER_TEMP/login.html" | head -1)"
 test -n "$TOKEN_LOGIN"
@@ -125,6 +127,8 @@ grep -q 'Seedance' "$RUNNER_TEMP/models.html"
 grep -q '可灵 Kling' "$RUNNER_TEMP/models.html"
 # Exercise actual project Blade rendering and form validation, not just route listing.
 curl -fsS -b "$COOKIE" http://127.0.0.1:18868/ > "$RUNNER_TEMP/dashboard.html"
+grep -q 'data-theme-select aria-label="界面主题"' "$RUNNER_TEMP/dashboard.html"
+if grep -Fq "@include('theme-control')" "$RUNNER_TEMP/dashboard.html"; then echo 'Uncompiled theme include: dashboard' >&2; exit 1; fi
 PROJECT_CSRF="$(sed -n 's/.*name="csrf-token" content="\([^"]*\)".*/\1/p' "$RUNNER_TEMP/dashboard.html" | head -1)"
 test -n "$PROJECT_CSRF"
 curl -sS -b "$COOKIE" -c "$COOKIE" -D "$RUNNER_TEMP/project-create.headers" \
@@ -220,10 +224,14 @@ grep -q '用户与分组' "$RUNNER_TEMP/accounts.html"
 test "$(curl -sS -o /dev/null -w '%{http_code}' "$BASE_URL/register")" = "403"
 curl -fsS -b "$COOKIE" --data-urlencode "_token=$ADMIN_CSRF" --data-urlencode 'open=1' "$BASE_URL/accounts/registration" > /dev/null
 curl -fsS -c "$USER_COOKIE" "$BASE_URL/register" > "$RUNNER_TEMP/register.html"
+grep -q 'data-theme-select aria-label="界面主题"' "$RUNNER_TEMP/register.html"
+if grep -Fq "@include('theme-control')" "$RUNNER_TEMP/register.html"; then echo 'Uncompiled theme include: register' >&2; exit 1; fi
 REG_CSRF="$(sed -n 's/.*name="_token" value="\([^"]*\)".*/\1/p' "$RUNNER_TEMP/register.html" | head -1)"
 test -n "$REG_CSRF"
 curl -fsS -b "$USER_COOKIE" -c "$USER_COOKIE" --data-urlencode "_token=$REG_CSRF" --data-urlencode 'username=ci-public-user' --data-urlencode 'password=TestPublic123!' --data-urlencode 'password_confirmation=TestPublic123!' "$BASE_URL/register" > /dev/null
 curl -fsS -b "$USER_COOKIE" "$BASE_URL/" > "$RUNNER_TEMP/user-dashboard.html"
+grep -q 'data-theme-select aria-label="界面主题"' "$RUNNER_TEMP/user-dashboard.html"
+if grep -Fq "@include('theme-control')" "$RUNNER_TEMP/user-dashboard.html"; then echo 'Uncompiled theme include: user-dashboard' >&2; exit 1; fi
 grep -q 'ci-public-user' "$RUNNER_TEMP/user-dashboard.html"
 if grep -q 'AI 口播创作测试' "$RUNNER_TEMP/user-dashboard.html"; then echo 'Cross-account project leak' >&2; exit 1; fi
 test "$(curl -sS -b "$USER_COOKIE" -o /dev/null -w '%{http_code}' "$PROJECT_URL")" = "404"
@@ -247,10 +255,14 @@ INVITE_URL="$(sed -n 's/.*id="new-invite" readonly value="\([^"]*\)".*/\1/p' "$R
 test -n "$INVITE_URL"
 INVITE_TOKEN="${INVITE_URL##*invite=}"
 curl -fsS -c "$INVITE_COOKIE" "$INVITE_URL" > "$RUNNER_TEMP/invite-register.html"
+grep -q 'data-theme-select aria-label="界面主题"' "$RUNNER_TEMP/invite-register.html"
+if grep -Fq "@include('theme-control')" "$RUNNER_TEMP/invite-register.html"; then echo 'Uncompiled theme include: invite-register' >&2; exit 1; fi
 INVITE_CSRF="$(sed -n 's/.*name="_token" value="\([^"]*\)".*/\1/p' "$RUNNER_TEMP/invite-register.html" | head -1)"
 test -n "$INVITE_CSRF"
 curl -fsS -b "$INVITE_COOKIE" -c "$INVITE_COOKIE" --data-urlencode "_token=$INVITE_CSRF" --data-urlencode "invite=$INVITE_TOKEN" --data-urlencode 'username=ci-invited-user' --data-urlencode 'password=TestInvited123!' --data-urlencode 'password_confirmation=TestInvited123!' "$BASE_URL/register" >/dev/null
 curl -fsS -b "$INVITE_COOKIE" "$BASE_URL/settings" > "$RUNNER_TEMP/invited-settings.html"
+grep -q 'data-theme-select aria-label="界面主题"' "$RUNNER_TEMP/invited-settings.html"
+if grep -Fq "@include('theme-control')" "$RUNNER_TEMP/invited-settings.html"; then echo 'Uncompiled theme include: invited-settings' >&2; exit 1; fi
 grep -q 'ci-group-text' "$RUNNER_TEMP/invited-settings.html"
 if grep -q 'ci-invite-group-secret' "$RUNNER_TEMP/invited-settings.html"; then echo 'Group key leaked' >&2; exit 1; fi
 test "$(curl -sS -o /dev/null -w '%{http_code}' "$INVITE_URL")" = "404"
