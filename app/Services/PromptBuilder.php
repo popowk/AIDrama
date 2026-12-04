@@ -57,9 +57,7 @@ class PromptBuilder
     /** Hash the effective model input, not the display text or timestamps. */
     public function fingerprint(object $project,object $shot,string $target,?array $assetIds=null):string
     {
-        $settings=DB::table('settings')->whereIn('key',[
-            'ai.text.api_key','ai.api_key','ai.text.api_base','ai.api_base','ai.text.model','ai.model',
-        ])->pluck('value','key');
+        $settings=ScopedSettings::models();
         return hash('sha256',json_encode([
             hash_file('sha256',__FILE__),$target,
             $this->build($project,$shot,$target,$assetIds),
@@ -77,9 +75,7 @@ class PromptBuilder
         $assetContext=ShotAssetSelection::promptContext($project,$shot,$assetIds);
         $fixedAssetContext=ShotAssetSelection::promptContext($project,$shot,$assetIds,false);
         if($assetContext!=='')$basePrompt.="\n\n".$assetContext;
-        $settings=DB::table('settings')
-            ->whereIn('key',['ai.text.api_key','ai.api_key','ai.text.api_base','ai.api_base',
-                'ai.text.model','ai.model'])->pluck('value','key');
+        $settings=ScopedSettings::models();
         $encrypted=(string)($settings['ai.text.api_key']??$settings['ai.api_key']??'');
         $base=rtrim((string)($settings['ai.text.api_base']??$settings['ai.api_base']??'https://api.openai.com/v1'),'/');
         $model=trim((string)($settings['ai.text.model']??$settings['ai.model']??''));
