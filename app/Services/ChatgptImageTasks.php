@@ -61,6 +61,7 @@ class ChatgptImageTasks
         $frame=FrameProfile::effective($project,$asset);
         $size=FrameProfile::requestSize($frame,$config['model']);
         $prompt=AssetImagePrompt::build($project,$asset);
+        ModelUsage::reserve('image',$taskId);
         $response=$this->client()->post($config['root'].'/api/image-tasks/generations',[
             'client_task_id'=>$taskId,
             'model'=>$config['model'],'prompt'=>$prompt,
