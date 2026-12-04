@@ -49,7 +49,8 @@ final class AccountController
 
     public function registerPage(Request $request)
     {
-        $token=(string)$request->query('invite','');
+        $token=$request->query('invite','');
+        if(!is_string($token))abort(404);
         $group=null;
         if($token!==''){
             if(!preg_match('/^[a-f0-9]{64}$/D',$token))abort(404);
@@ -62,7 +63,9 @@ final class AccountController
 
     public function register(Request $request)
     {
-        $request->merge(['username'=>strtolower(trim((string)$request->input('username','')))]);
+        $name=$request->input('username');
+        if(is_string($name))$request->merge(['username'=>strtolower(trim($name))]);
+        if(!$request->filled('invite')&&!self::open())abort(403,'公开注册已关闭');
         $v=$request->validate([
             'username'=>['required','string','regex:/^[a-z0-9][a-z0-9_.-]{2,63}$/D','not_in:admin','unique:accounts,username'],
             'password'=>'required|string|min:10|max:128|confirmed',
