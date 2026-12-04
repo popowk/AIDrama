@@ -86,7 +86,7 @@ PROMPT,
     public static function reference(string $kind):string
     {
         self::ensure($kind);
-        return DB::table('settings')->where('key','prompt.'.$kind.'.reference')->value('value')
+        return ScopedSettings::prompt('prompt.'.$kind.'.reference')
             ?:self::DEFAULTS[$kind];
     }
 
@@ -99,13 +99,13 @@ PROMPT,
     public static function custom(string $kind):string
     {
         self::ensure($kind);
-        return (string)(DB::table('settings')->where('key','prompt.'.$kind.'.custom')->value('value')??'');
+        return (string)(ScopedSettings::prompt('prompt.'.$kind.'.custom')??'');
     }
 
     public static function mode(string $kind):string
     {
         self::ensure($kind);
-        return DB::table('settings')->where('key','prompt.'.$kind.'.mode')->value('value')==='custom'
+        return ScopedSettings::prompt('prompt.'.$kind.'.mode')==='custom'
             ?'custom':'reference';
     }
 
@@ -123,20 +123,18 @@ PROMPT,
             throw ValidationException::withMessages(['prompt'=>'请填写默认参考提示词']);
         DB::transaction(function()use($kind,$mode,$reference,$custom) {
             foreach(['mode'=>$mode,'reference'=>$reference,'custom'=>$custom] as $field=>$value)
-                DB::table('settings')->updateOrInsert(
-                    ['key'=>'prompt.'.$kind.'.'.$field],
-                    ['value'=>$value,'updated_at'=>now()]
-                );
+                ScopedSettings::putPersonal('prompt.'.$kind.'.'.$field,$value);
         });
     }
 
     public static function reset(string $kind):void
     {
         self::ensure($kind);
-        DB::table('settings')->where('key','prompt.'.$kind.'.reference')->delete();
-        DB::table('settings')->updateOrInsert(
-            ['key'=>'prompt.'.$kind.'.mode'],['value'=>'reference','updated_at'=>now()]
-        );
+        DB::transaction(function()use($kind){
+            if(AccountContext::id()===null)ScopedSettings::personal()->where('key','prompt.'.$kind.'.reference')->delete();
+            else ScopedSettings::putPersonal('prompt.'.$kind.'.reference',self::DEFAULTS[$kind]);
+            ScopedSettings::putPersonal('prompt.'.$kind.'.mode','reference');
+        });
     }
 
     public static function ensure(string $kind):void
