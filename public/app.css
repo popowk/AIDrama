@@ -246,3 +246,15 @@ input,select,textarea{display:block;width:100%;margin-top:6px;border:1px solid v
 .prompt-settings-panel .source-link{display:inline-block;margin:0 0 12px}
 .asset-cleanup{margin-bottom:12px}
 @media(max-width:540px){.nav{flex-wrap:wrap;gap:12px}.headline .button-row{flex-wrap:wrap}.section-heading{align-items:flex-start}}
+
+/* Account management uses the same forms and theme tokens as project settings. */
+.model-source-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.model-source-row form{margin-left:auto}
+.personal-model-editor>summary,.account-group>summary{cursor:pointer;padding:10px 0}
+.account-group{border-top:1px solid var(--line);padding:8px 0}
+.account-group .model-settings-grid{margin-top:12px}
+.account-user-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 0;border-top:1px solid var(--line)}
+.account-user-row>strong{min-width:110px;overflow-wrap:anywhere}
+.account-user-row label{flex:1;min-width:130px}
+.login-card>a.button{margin-top:12px}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
