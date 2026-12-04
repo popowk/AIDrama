@@ -217,7 +217,7 @@ class AssetController
         }
 
         // Reconcile an outstanding task before choosing the protocol for a new job.
-        $mode=DB::table('settings')->where('key','ai.image.delivery')->value('value');
+        $mode=\App\Services\ScopedSettings::model('ai.image.delivery');
         // The user-selected chatgpt2api 3.x task protocol is the default;
         // generic OpenAI-compatible image APIs can opt into legacy sync mode.
         if($mode==='openai_sync')return $this->generateSync($id,$asset,$project,$record,$engine,$reference);
