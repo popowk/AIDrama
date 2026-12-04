@@ -2,7 +2,7 @@
 namespace App\Services;
 
 use Illuminate\Support\Facades\Crypt;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
 
@@ -40,7 +40,15 @@ final class ModelDiscovery
             catch(\Throwable $e){throw new RuntimeException('已保存的 API Key 无法解密，请重新输入');}
         }
 
-        $transport=ModelEndpoint::options($endpoint);
+        // Reject malformed authorization headers before the request library
+        // tries to build them. Never include the key in diagnostics.
+        if(preg_match('/[^\x21-\x7e]/',$key))
+            throw new RuntimeException('API Key 包含空格、换行或非 ASCII 字符，请重新复制纯密钥（不含 Bearer 前缀）');
+        try{$transport=ModelEndpoint::options($endpoint);}
+        catch(RuntimeException $e){throw $e;}
+        catch(\Throwable $e){
+            throw new RuntimeException(self::componentIssue($e,$kind,'transport'));
+        }
         $all=[];$used=null;$issues=[];
         $deadline=microtime(true)+30;
         foreach(ModelDiscoveryRoutes::plans($endpoint,$kind) as $plan){
@@ -57,7 +65,7 @@ final class ModelDiscovery
                 // exact same origin. Never disable TLS or retry on another host.
                 break;
             }catch(\Throwable $e){
-                $issues[]='请求组件异常，请检查服务器 PHP cURL 和 CA 证书配置';
+                $issues[]=self::componentIssue($e,$kind,$plan['protocol']);
                 break;
             }
             $status=$response->status();
@@ -99,21 +107,47 @@ final class ModelDiscovery
         ];
     }
 
+    private static function componentIssue(\Throwable $error,string $kind,string $stage):string
+    {
+        $code=self::curlCode($error);
+        $id=bin2hex(random_bytes(6));
+        // No URLs, headers, exception messages, request bodies or credentials.
+        Log::warning('Model discovery request component failed',[
+            'incident'=>$id,'kind'=>$kind,'stage'=>$stage,
+            'exception'=>get_class($error),'curl_errno'=>$code,
+            'source'=>basename($error->getFile()).':'.$error->getLine(),
+            'php'=>PHP_VERSION,'curl'=>function_exists('curl_version')?(curl_version()['version']??'unknown'):'unavailable',
+            'curl_extension'=>extension_loaded('curl'),
+        ]);
+        if($code)$reason=self::connectionIssue($error);
+        elseif(!extension_loaded('curl')||!function_exists('curl_init')||!function_exists('curl_version'))
+            $reason='当前 PHP 运行环境缺少可用的 cURL 扩展';
+        elseif($error instanceof \InvalidArgumentException||$error instanceof \ValueError||$error instanceof \TypeError)
+            $reason='HTTP 请求参数或组件兼容性异常';
+        else $reason='HTTP 请求组件异常（未确认是证书问题）';
+        return $reason.'；诊断编号 '.$id;
+    }
+
+    private static function curlCode(\Throwable $error):int
+    {
+        for($e=$error;$e!==null;$e=$e->getPrevious()){
+            if(method_exists($e,'getHandlerContext')){
+                $context=$e->getHandlerContext();
+                if(!empty($context['errno']))return (int)$context['errno'];
+            }
+            if(preg_match('/cURL error (\d+)/i',$e->getMessage(),$m))
+                return (int)$m[1];
+        }
+        return 0;
+    }
+
     private static function connectionIssue(\Throwable $error):string
     {
         // Only expose classified failures, never raw request URLs, keys or
         // provider response contents.
-        $code=0;
-        for($e=$error;$e!==null;$e=$e->getPrevious()){
-            if(method_exists($e,'getHandlerContext')){
-                $context=$e->getHandlerContext();
-                if(!empty($context['errno'])){$code=(int)$context['errno'];break;}
-            }
-            if(preg_match('/cURL error (\d+)/i',$e->getMessage(),$m)){
-                $code=(int)$m[1];break;
-            }
-        }
+        $code=self::curlCode($error);
         $reason=match($code){
+            1,3,4,43,48,49=>'cURL 请求选项或 URL 不兼容，请检查 PHP 与 libcurl 版本',
             5,6=>'DNS 解析失败',
             7=>'服务器连接失败或端口不可达',
             28=>'连接或响应超时',
