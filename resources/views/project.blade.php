@@ -4,20 +4,20 @@
 <div class="headline"><div><a class="breadcrumb" href="{{ route('home') }}">← 返回项目</a><h1>{{ $project->name }}</h1><p class="muted">{{ $project->style }} · {{ \App\Services\FrameProfile::label($project->frame_ratio??'landscape') }} · 每镜最长 {{ $project->shot_limit }} 秒 · {{ ['draft'=>'待生成','generating'=>'生成中','ready'=>'已生成','error'=>'上次生成失败'][$project->status]??$project->status }}
 @if($project->detected_mode) · 已识别：{{ $project->detected_mode==='talking'?'纯口播':'文案＋口播' }}@endif</p></div><div class="button-row"><a class="button outline" href="{{ route('project.export',$project->id) }}">导出 JSON</a><a class="button outline" href="{{ route('project.backup',$project->id) }}">完整备份 ZIP</a></div></div>
 <div class="project-grid">
-<section class="panel" id="script-editor"><div class="section-heading"><h2>01 / 剧本和生成参数</h2></div>
+<section class="panel" id="script-editor"><div class="section-heading"><h2>剧本</h2></div>
 <form method="post" id="project-save-form" action="{{ route('project.update',$project->id) }}" class="form-stack">@csrf
 <label>项目名称<input name="name" value="{{ $project->name }}" maxlength="191" required></label>
 <div class="inline-fields">
 <label>镜头时长上限<select name="shot_limit"><option value="15" @selected($project->shot_limit==15)>15 秒</option><option value="30" @selected($project->shot_limit==30)>30 秒</option></select></label>
 <label>视频创作模式
 <select name="video_mode" id="project-video-mode">
-<option value="short" @selected(($project->video_mode??'short')==='short')>短视频（默认 · 紧凑节奏 / 智能合镜）</option>
-<option value="story" @selected(($project->video_mode??'short')==='story')>正常故事片（保留原有叙事节奏）</option>
+<option value="short" @selected(($project->video_mode??'short')==='short')>短视频</option>
+<option value="story" @selected(($project->video_mode??'short')==='story')>故事片</option>
 </select></label>
 <label>背景音乐
 <select name="allow_background_music">
-<option value="0" @selected(!($project->allow_background_music??false))>不生成背景音乐（默认）</option>
-<option value="1" @selected((bool)($project->allow_background_music??false))>允许背景音乐</option>
+<option value="0" @selected(!($project->allow_background_music??false))>关闭</option>
+<option value="1" @selected((bool)($project->allow_background_music??false))>开启</option>
 </select></label>
 </div>
 <label id="project-custom-style" @if(($project->style_preset??'custom')!=='custom') hidden @endif>
@@ -28,15 +28,15 @@
 <label>项目画面比例<select name="frame_ratio">
 <option value="landscape" @selected(($project->frame_ratio??'landscape')==='landscape')>横屏 16:9</option>
 <option value="portrait" @selected(($project->frame_ratio??'landscape')==='portrait')>竖屏 9:16</option>
-</select><small class="muted">生图与后续视频提示词默认遵守；已生成的原图不裁切</small></label>
+</select></label>
 <label>参考风格库<select name="style_preset" id="project-style-selector">
 @foreach($stylePresets as $key=>$preset)
 <option value="{{ $key }}" @selected(($project->style_preset??'custom')===$key)>{{ $preset['label'] }}</option>
 @endforeach
-</select><small class="muted">附加详细的构图、光影、色彩、材质规则</small></label>
+</select></label>
 </div>
-<p class="hint">短视频会尽量把同场景的表情、动作与口播安排在同镜头中，并在总时长允许时合并分镜；不自动生成字幕。台词允许多个角色轮流说话。</p>
-<label>创作形式<select name="script_mode"><option value="auto" @selected($project->script_mode==='auto')>自动识别纯口播 / 文案＋口播</option><option value="talking" @selected($project->script_mode==='talking')>纯口播（角色面对镜头说话）</option><option value="mixed" @selected($project->script_mode==='mixed')>文案＋口播（画面展示与旁白）</option></select></label>
+
+<label>创作形式<select name="script_mode"><option value="auto" @selected($project->script_mode==='auto')>自动识别</option><option value="talking" @selected($project->script_mode==='talking')>纯口播</option><option value="mixed" @selected($project->script_mode==='mixed')>文案＋口播</option></select></label>
 <label>原稿输入方式
 <select name="input_kind" id="project-input-kind">
 <option value="script" @selected(($project->input_kind??'script')==='script')>完整剧本</option>
@@ -44,7 +44,7 @@
 </select></label>
 <div id="project-storyboard-pane" @if(($project->input_kind??'script')!=='storyboard') hidden @endif>
 <label>原始分镜表格<textarea name="storyboard_source" id="project-storyboard-source" rows="11" maxlength="100000" placeholder="从 Excel 直接粘贴；或粘贴 Markdown 表格，列名如：镜号 | 画面 | 台词 | 画面字幕">{{ $project->storyboard_source??'' }}</textarea></label>
-<p class="hint">支持 Excel、Markdown、CSV，以及从网页复制后按“一行一个单元格”展开的表格。自动按镜号组合镜头，最多 40 镜。保存后可逐镜扩写，原始表格不会被覆盖。</p>
+<small class="muted">Excel / Markdown / CSV · 最多 40 镜</small>
 <div id="storyboard-preview" class="storyboard-preview" aria-live="polite"></div>
 </div>
 <div id="project-script-pane" @if(($project->input_kind??'script')==='storyboard' && trim((string)$project->script)==='') hidden @endif>
@@ -56,12 +56,12 @@
 </form>
 <form method="post" action="{{ route('project.expand',$project->id) }}" id="project-expand-form" @if(($project->input_kind??'script')!=='storyboard') hidden @endif>@csrf
 <button class="button primary wide" type="submit" id="expand-storyboard-btn" @disabled($project->status==='generating'||empty($project->storyboard_source))>✦ AI 按分镜逐段生成剧本</button>
-<p class="hint" id="expand-help">先保存粘贴的分镜表格，再点击这里。逐镜扩写不会删除已有分镜或资产。</p>
-@if($project->storyboard_dirty??false)<p class="hint">原始表格已更改，旧剧本和素材已保留。请重新扩写，之后才能用新内容生成分镜。</p>@endif
+<p class="hint" id="expand-help" role="status" aria-live="polite"></p>
+@if($project->storyboard_dirty??false)<p class="hint">表格已更改，需重新扩写。</p>@endif
 </form>
 @if(count($scriptSegments))
 <div id="script-segments" class="segment-workspace">
-<div class="section-heading space"><h3>逐镜扩写的剧本 · {{ count($scriptSegments) }} 段</h3><span class="muted">可逐段修改并合并回完整剧本</span></div>
+<div class="section-heading space"><h3>逐镜扩写的剧本 · {{ count($scriptSegments) }} 段</h3></div>
 <form method="post" action="{{ route('project.segments.save',$project->id) }}" class="form-stack" data-inline-save="segments">@csrf
 @foreach($scriptSegments as $index=>$segment)
 <details class="segment-card" @if($index===0) open @endif>
@@ -75,17 +75,17 @@
 <div class="post-script-generation">
 <form method="post" action="{{ route('project.generate',$project->id) }}" onsubmit="return confirm('生成成功后将替换当前分镜和资产，原有数据在模型返回前会保留，确定提交吗？')">@csrf
 <button class="button primary wide" id="generate-shots-btn" type="submit" @disabled($project->status==='generating'||trim((string)$project->script)===''||(($project->input_kind??'script')==='storyboard'&&($project->storyboard_dirty??false)))>✦ {{ $shots->count()?'重新生成分镜与资产':'AI 生成分镜与资产清单' }}</button></form>
-<div id="generation-state" class="task-state" data-status="{{ $project->status }}">
+<div id="generation-state" class="task-state" role="status" aria-live="polite" data-status="{{ $project->status }}">
   @if($project->status==='generating')<strong>正在等待文本模型返回</strong><p class="muted">任务已保存。页面会自动显示进度，处理可能需要数分钟；无需重复提交。</p>
   @elseif($project->status==='error')<strong>上次生成没有完成</strong><p class="muted">原有分镜不会因请求失败而被清空，检查模型后可以重新生成。</p>
-  @else<p class="hint">生成任务会保存在数据库。API 最长等待约 145 秒，遇到限流或暂时故障会自动重试一次。</p>@endif
+  @endif
 </div>
 </div>
 </section>
-<section class="panel"><div class="section-heading"><h2>02 / 统计概览</h2></div>
+<section class="panel"><div class="section-heading"><h2>项目概览</h2></div>
 <div class="stats"><div><strong>{{ $shots->count() }}</strong><small>镜头数</small></div><div><strong>{{ $total }}s</strong><small>预计总时长</small></div><div><strong id="asset-active-count">{{ $assets->count() }}</strong><small>使用中的资产</small></div></div>
-<p class="hint">时长依据中文台词字符与开口前动作估算，不等同真实配音时长；超过上限的台词会继续拆分为连续镜头。</p>
-<div class="section-heading space" id="assets-panel"><h2>03 / 资产清单</h2>
+
+<div class="section-heading space" id="assets-panel"><h2>资产清单</h2>
 <button class="button ghost" id="generate-all-assets-btn" type="button"
   onclick="generateAllAssets(this,{{ $project->id }})"
   @disabled($project->status==='generating'||!$assets->contains(fn($a)=>$a->source_kind==='generate'&&!$a->file_path&&$a->image_status!=='generating'))>一键生成普通资产图</button>
@@ -97,8 +97,8 @@
 <div class="button-row"><button class="button outline" type="button" id="scan-unused-images" onclick="cleanupProjectImages(false)">扫描无用图片</button><button class="button outline" type="button" id="apply-unused-images" onclick="cleanupProjectImages(true)" disabled>确认清理</button></div>
 <p id="image-cleanup-status" class="hint" role="status" aria-live="polite"></p>
 </details>
-<p class="hint">chatgpt2api 3.x 异步模式：提交后可关闭页面，任务 ID 会保留；再次打开页面自动查询结果。批量操作只提交任务，不重复生图。</p>
-<p class="hint">Logo、产品型号、产品外观必须上传原始素材；普通角色、场景和非品牌道具可使用图片模型生成。素材仅在管理员登录后可查看。</p>
+
+
 @if($allAssets->count())
 @foreach($allAssets as $a)
 <div class="asset-fold-card @if($a->is_archived) is-archived @endif"
@@ -122,21 +122,21 @@
   <div class="asset-fold-body" @if($a->is_archived) hidden @endif>
     <div class="asset asset-media" id="asset-{{ $a->id }}" data-pending="{{ $a->image_status==='generating'?'1':'0' }}">
 <div class="asset-info">
-<span class="chip">{{ $a->source_kind==='upload'?'必须使用上传素材':'允许 AI 生成' }}</span>
+
 <p>{{ $a->description }}</p>
 @if($a->voice_description)<p class="muted small">声音设定：{{ $a->voice_description }}</p>@endif
-<p class="muted small asset-status" id="asset-status-{{ $a->id }}">@if($a->file_path){{ $a->source_kind==='upload'?'已上传真实参考图':'AI 图片已生成' }}@elseif($a->source_kind==='upload')待客户上传原图@else{{ ['pending'=>'待生成','generating'=>'异步生成中，自动查询结果','error'=>'生成失败，可查看原因后重试'][$a->image_status]??$a->image_status }}@endif</p>
+<p class="muted small asset-status" role="status" aria-live="polite" id="asset-status-{{ $a->id }}">@if($a->file_path){{ $a->source_kind==='upload'?'已上传真实参考图':'AI 图片已生成' }}@elseif($a->source_kind==='upload')待客户上传原图@else{{ ['pending'=>'待生成','generating'=>'异步生成中，自动查询结果','error'=>'生成失败，可查看原因后重试'][$a->image_status]??$a->image_status }}@endif</p>
 @if($a->image_status==='error'&&$a->image_error)<p class="muted small">{{ $a->image_error }}</p>@endif
 <details class="asset-prompt-editor" @if(session('open_asset_prompt')===$a->id) open @endif>
-<summary>{{ ($a->prompt_override??false)?'编辑手动生图提示词':'查看 / 编辑生图提示词' }} <span class="muted small">· {{ ['character'=>'人物','scene'=>'场景','prop'=>'道具'][$a->type]??$a->type }}模板{{ ($a->prompt_override??false)?'（单资产覆盖中）':'' }}</span></summary>
-<p class="hint">默认从模型设置中读取{{ ['character'=>'人物','scene'=>'场景','prop'=>'道具'][$a->type]??'道具' }}专用提示词。此处保存后仅覆盖当前资产，不影响其他资产；留空保存将恢复类别模板。</p>
+<summary>{{ ($a->prompt_override??false)?'自定义生图提示词':'生图提示词' }} <span class="muted small">· {{ ['character'=>'人物','scene'=>'场景','prop'=>'道具'][$a->type]??$a->type }}模板{{ ($a->prompt_override??false)?'（单资产覆盖中）':'' }}</span></summary>
+
 <form method="post" action="{{ route('asset.prompt.save',[$project->id,$a->id]) }}" class="asset-prompt-form" data-inline-save="asset-prompt">@csrf
-<label class="small">实际传给图片模型的提示词
+<label class="small">提示词
 <textarea name="prompt" rows="7" maxlength="30000" @disabled($a->image_status==='generating'||$project->status==='generating')>{{ \App\Services\AssetImagePrompt::build($project,$a) }}</textarea></label>
-<button class="button outline" type="submit" @disabled($a->image_status==='generating'||$project->status==='generating')>保存该资产提示词</button>
+<button class="button outline" type="submit" @disabled($a->image_status==='generating'||$project->status==='generating')>保存提示词</button>
 </form>
 <form method="post" action="{{ route('asset.prompt.reset',[$project->id,$a->id]) }}" class="asset-prompt-reset" data-inline-save="asset-prompt-reset">@csrf
-<button class="button ghost" type="submit" @disabled($a->image_status==='generating'||$project->status==='generating')>恢复使用类别提示词</button></form>
+<button class="button ghost" type="submit" @disabled($a->image_status==='generating'||$project->status==='generating')>恢复类别模板</button></form>
 </details>
 @if($a->source_kind==='upload')
 <div class="asset-buttons">
@@ -159,7 +159,7 @@
     aria-label="预览{{ $a->name }}参考图（弹窗失败则新窗口打开）">
     <img src="{{ route('asset.thumbnail',[$project->id,$a->id]) }}?v={{ substr(sha1((string)$a->file_path),0,14) }}" alt="{{ $a->name }}缩略图" loading="lazy" decoding="async" width="176" height="132"
          style="display:block;width:100%;max-width:176px;height:132px;max-height:132px;object-fit:contain;">
-    <span class="asset-preview-label">点击放大预览</span>
+    
 </a>
 <a class="asset-open-original" href="{{ route('asset.file',[$project->id,$a->id]) }}" target="_blank" rel="noopener noreferrer">在新窗口打开原图</a>
 <a class="button outline asset-download-button" href="{{ route('asset.download',[$project->id,$a->id]) }}">↓ 下载原图</a>
@@ -209,24 +209,24 @@
         <a id="asset-lightbox-download" class="button outline" href="#">↓ 下载原图（资产名称）</a>
     </div>
 </dialog>
-<section class="panel shots-panel"><div class="section-heading"><h2>04 / 分镜表</h2><span class="muted">按时间顺序 · 支持逐镜修改和导出提示词</span></div>
+<section class="panel shots-panel"><div class="section-heading"><h2>分镜表</h2><span class="muted">按时间顺序 · 支持逐镜修改和导出提示词</span></div>
 @if($shots->count())
 @foreach($shots as $shot)
 <article class="shot-card" id="shot-{{ $shot->id }}"><div class="shot-head"><span class="num">{{ str_pad($shot->sequence,2,'0',STR_PAD_LEFT) }}</span><strong>{{ $shot->title }}</strong><span class="chip">{{ $shot->duration_seconds }} 秒</span></div>
 <form method="post" action="{{ route('shot.save',[$project->id,$shot->id]) }}" class="form-stack" data-inline-save="shot">@csrf
 <label>镜头标题<input name="title" value="{{ $shot->title }}" maxlength="191" required></label>
-<label>画面与动作（含台词）<textarea rows="6" name="shot_content" maxlength="45000" required placeholder="镜头画面、人物动作及说话内容写在同一个框内，不重复添加台词">{{ \App\Services\ShotText::format($shot) }}</textarea></label>
-<p class="hint">画面、动作和人物台词都在上方同一框中。画面已包含的台词不会在下方重复添加，可直接修改保存。</p>
+<label>画面与动作（含台词）<textarea rows="6" name="shot_content" maxlength="45000" required placeholder="画面、动作、台词">{{ \App\Services\ShotText::format($shot) }}</textarea></label>
+
 <label class="legacy-screen-copy" @if(($project->video_mode??'short')==='short') hidden @endif>故事片原有画面文案<textarea rows="2" name="on_screen_text" placeholder="可选；视频提示词默认不生成字幕">{{ $shot->on_screen_text }}</textarea></label>
 <div class="button-row"><label class="duration">时长（秒）<input type="number" min="1" max="{{ $project->shot_limit }}" name="duration_seconds" value="{{ $shot->duration_seconds }}" required></label><button class="button outline" type="submit">保存此镜头</button></div>
 </form>
 <div class="shot-reference-list" id="shot-reference-{{ $shot->id }}">
 <div class="shot-reference-toolbar">
-<strong class="small">本镜参考资产图（可多选）</strong>
+<strong class="small">参考资产</strong>
 <span class="shot-selection-mode muted small">{{ ($shotSelections[(string)$shot->id]['mode']??'auto')==='manual'?'人工已调整':(($shotSelections[(string)$shot->id]['mode']??'auto')==='ai'?'AI 已识别':'初步匹配 · 可 AI 识别') }}</span>
-<button class="button outline" type="button" onclick="recognizeShotAssets({{ $shot->id }},{{ $project->id }},this)" @disabled($project->status==='generating')>AI 识别本镜资产</button>
+<button class="button outline" type="button" onclick="recognizeShotAssets({{ $shot->id }},{{ $project->id }},this)" @disabled($project->status==='generating')>AI 识别</button>
 </div>
-<form class="shot-assets-form" data-shot-id="{{ $shot->id }}" data-save-url="{{ route('shot.assets.save',[$project->id,$shot->id]) }}" method="post">
+<form class="shot-assets-form" data-shot-id="{{ $shot->id }}" data-recognize-url="{{ route('shot.assets.recognize',[$project->id,$shot->id],false) }}" data-prompt-url="{{ route('shot.prompt',[$project->id,$shot->id],false) }}" data-save-url="{{ route('shot.assets.save',[$project->id,$shot->id]) }}" method="post">
 @csrf
 <div class="shot-reference-items">
 @forelse($allAssets as $asset)
@@ -242,19 +242,19 @@
 @endforelse
 </div>
 </form>
-<div class="shot-reference-status small muted" role="status" aria-live="polite">本镜当前选用 {{ count($shotReferences[(string)$shot->id]??[]) }} 项；折叠资产不参与提示词生成。</div>
+<div class="shot-reference-status small muted" role="status" aria-live="polite">已选 {{ count($shotReferences[(string)$shot->id]??[]) }} 项</div>
 </div>
-<div class="prompt-row"><select id="type-{{ $shot->id }}" onchange="restoreSavedPrompt({{ $shot->id }})"><option value="kling">可灵 Kling</option><option value="seedance">Seedance</option><option value="stable-diffusion">Stable Diffusion 图片</option></select><button class="button ghost" type="button" onclick="loadPrompt({{ $shot->id }},{{ $project->id }},this)">生成适配提示词</button><button class="button ghost" type="button" onclick="copyPrompt({{ $shot->id }},this)">复制</button><a class="button ghost" id="materials-{{ $shot->id }}" data-material-url="{{ route('shot.materials',[$project->id,$shot->id]) }}" href="{{ route('shot.materials',[$project->id,$shot->id,'target'=>'kling']) }}" target="_blank" rel="noopener" onclick="return prepareShotMaterials({{ $shot->id }},this)">下载素材包</a></div>
+<div class="prompt-row"><select id="type-{{ $shot->id }}" aria-label="镜头 {{ $shot->sequence }} 提示词平台" onchange="restoreSavedPrompt({{ $shot->id }})"><option value="kling">可灵 Kling</option><option value="seedance">Seedance</option><option value="stable-diffusion">Stable Diffusion 图片</option></select><button class="button ghost" type="button" onclick="loadPrompt({{ $shot->id }},{{ $project->id }},this)">生成适配提示词</button><button class="button ghost" type="button" onclick="copyPrompt({{ $shot->id }},this)">复制</button><a class="button ghost" id="materials-{{ $shot->id }}" data-material-url="{{ route('shot.materials',[$project->id,$shot->id]) }}" href="{{ route('shot.materials',[$project->id,$shot->id,'target'=>'kling']) }}" target="_blank" rel="noopener" onclick="return prepareShotMaterials({{ $shot->id }},this)">下载素材包</a></div>
 <textarea id="prompt-{{ $shot->id }}" class="prompt-output" rows="4" readonly aria-label="生成后自动展开的视频提示词" placeholder="点击「生成适配提示词」查看结果...">{{ $savedPrompts[$shot->id]['kling']??'' }}</textarea>
-<div id="prompt-status-{{ $shot->id }}" class="small muted" role="status" aria-live="polite">{{ !empty($savedPrompts[$shot->id]['kling'])?'上次保存的结果；点击生成检查是否需要更新。':'' }}</div>
+<div id="prompt-status-{{ $shot->id }}" class="small muted" role="status" aria-live="polite">{{ !empty($savedPrompts[$shot->id]['kling'])?'上次保存的结果；生成时验证。':'' }}</div>
 </article>
 @endforeach
-@else<div class="empty">当前没有分镜。先输入完整剧本，或粘贴分镜表格并逐镜扩写，再点击「AI 生成分镜与资产清单」。</div>@endif
+@else<div class="empty">暂无分镜</div>@endif
 </section>
 <section class="panel project-history" id="generation-history">
 <details>
 <summary>历史分镜与资产版本 <span class="chip">{{ $snapshots->count() }} 个近期记录</span></summary>
-<p class="hint">每次重新生成成功写入新分镜之前，会自动备份原有的镜头、资产、图片关联、手动提示词与折叠状态。恢复前也会自动备份当前版本。<strong>恢复仅替换分镜和资产，不会覆盖当前剧本原稿或分镜表格。</strong> 历史图片仍使用原有的服务器私有文件。</p>
+
 @if($snapshots->isNotEmpty())
 <div class="history-rows">
 @foreach($snapshots as $snapshot)
@@ -272,7 +272,7 @@
 @endforeach
 </div>
 @else
-<p class="hint">暂无历史版本。下次重新生成已有分镜或资产时，会自动建立第一份快照。</p>
+<p class="hint">暂无历史版本</p>
 @endif
 </details>
 </section>
@@ -352,12 +352,12 @@ function syncExpandButton(){
    currentSource:storyboardSource.value,savedSource:savedStoryboard
  });
  button.disabled=!eligible;
- if(projectIsGenerating)help.textContent='已有生成任务正在运行，请查看下方任务状态。';
+ if(projectIsGenerating)help.textContent='生成中';
  else if(saveInProgress)help.textContent='正在保存原始分镜…';
  else if(changed||inputKind?.value!==savedKind)
-   help.textContent='表格尚未保存，点击“保存剧本”后即可扩写。';
- else if(eligible)help.textContent='✓ 已保存，可以点击上方按钮逐镜扩写剧本。';
- else help.textContent='请先粘贴有效分镜并保存，之后即可扩写。';
+   help.textContent='请先保存剧本';
+ else if(eligible)help.textContent='';
+ else help.textContent='请先保存有效分镜';
  syncGenerationButton();
 }
 let previewTimer=0,previewRequest=0;
@@ -642,7 +642,7 @@ function updateShotReferenceList(shotId,references){
  const note=root?.querySelector('.shot-reference-status');
  if(!note)return;
  const count=Array.isArray(references)?references.length:0;
- note.textContent='本镜当前选用 '+count+' 项；未勾选和折叠资产不会加入提示词。';
+ note.textContent='已选 '+count+' 项';
 }
 function updateProjectShotReferences(map){
  if(!map||typeof map!=='object'||Array.isArray(map))return;
@@ -688,7 +688,7 @@ document.addEventListener('change',async event=>{
    const mode=form.closest('.shot-reference-list')?.querySelector('.shot-selection-mode');
    if(mode)mode.textContent='人工已调整';
    markPromptStale(shotId);
-   showShotAssetStatus(form,'✓ 已保存 '+saved.size+' 项参考资产；生成提示词时使用当前选择。');
+   showShotAssetStatus(form,'已保存 '+saved.size+' 项');
  }catch(error){
    const previousIds=new Set(previous.map(Number));
    fields.forEach(field=>field.checked=previousIds.has(Number(field.value)));
@@ -716,7 +716,7 @@ async function recognizeShotAssets(shotId,projectId,button){
  showShotAssetStatus(form,'文字模型正在判断本镜应引用哪些人物、场景和道具…');
  try{
    const csrf=document.querySelector('meta[name="csrf-token"]')?.content;
-   const res=await fetch('/projects/'+projectId+'/shots/'+shotId+'/assets/recognize',{
+   const res=await fetch(form.dataset.recognizeUrl,{
      method:'POST',credentials:'same-origin',cache:'no-store',
      headers:{'X-CSRF-TOKEN':csrf||'','Accept':'application/json'},
      body:new FormData(shotForm),
@@ -727,7 +727,7 @@ async function recognizeShotAssets(shotId,projectId,button){
    const mode=form.closest('.shot-reference-list')?.querySelector('.shot-selection-mode');
    if(mode)mode.textContent='AI 已识别 · 可人工调整';
    markPromptStale(shotId);
-   showShotAssetStatus(form,'✓ AI 已识别 '+(data.selected_ids||[]).length+' 项，可继续勾选调整。');
+   showShotAssetStatus(form,'已识别 '+(data.selected_ids||[]).length+' 项');
  }catch(error){
    showShotAssetStatus(form,'AI 识别失败：'+(error.message||String(error)),true);
  }finally{
@@ -866,9 +866,7 @@ function updateAssetPreview(id,result){
   img.src=thumbnailUrl+cache;
   img.alt=trigger.dataset.previewName+'缩略图';
   img.loading='lazy';img.decoding='async';img.width=176;img.height=132;
-  const label=document.createElement('span');
-  label.className='asset-preview-label';label.textContent='点击放大预览';
-  trigger.append(img,label);
+  trigger.append(img);
   trigger.addEventListener('click',event=>{
     if(!openAssetPreview(trigger,event))event.preventDefault();
   });
@@ -925,7 +923,7 @@ document.addEventListener('submit',async event=>{
       }
       const summary=shell?.querySelector('.asset-prompt-editor summary');
       if(summary)summary.textContent=result.prompt_override
-        ?'编辑手动生图提示词（单资产覆盖中）':'查看 / 编辑生图提示词（使用类别模板）';
+        ?'自定义生图提示词（单资产覆盖中）':'生图提示词（使用类别模板）';
     }else if(kind==='asset-ratio'){
       if(ratioField)ratioField.dataset.savedValue=String(result.frame_ratio??ratioField.value);
       const field=shell?.querySelector('.asset-prompt-form textarea');
@@ -1191,7 +1189,7 @@ const savedPrompts=@json($savedPrompts??[]);
 function markPromptStale(shot){
  const area=document.getElementById('prompt-'+shot);
  const status=document.getElementById('prompt-status-'+shot);
- if(area?.value&&status)status.textContent='内容或资产已调整；保留上次结果，点击生成检查更新。';
+ if(area?.value&&status)status.textContent='内容已更改，提示词待更新。';
 }
 document.querySelectorAll('.prompt-output').forEach(area=>{if(area.value)expandPromptArea(area);});
 document.addEventListener('input',event=>{
@@ -1204,7 +1202,7 @@ function restoreSavedPrompt(shot){
  const area=document.getElementById('prompt-'+shot);
  const status=document.getElementById('prompt-status-'+shot);
  area.value=savedPrompts[shot]?.[type]||'';
- status.textContent=area.value?'上次保存的结果；点击生成检查是否需要更新。':'';
+ status.textContent=area.value?'上次保存的结果；生成时验证。':'';
  expandPromptArea(area);
 }
 async function loadPrompt(shot,project,button){
@@ -1226,7 +1224,7 @@ async function loadPrompt(shot,project,button){
   payload.set('asset_ids_present','1');
   const selection=shotAssetForm(shot);
   if(selection)selectedShotAssetIds(selection).forEach(id=>payload.append('asset_ids[]',String(id)));
-  const res=await fetch('/projects/'+project+'/shots/'+shot+'/prompt',{
+  const res=await fetch(selection.dataset.promptUrl,{
     method:'POST',credentials:'same-origin',
     headers:{'X-CSRF-TOKEN':csrf,'Accept':'application/json'},
     body:payload
@@ -1237,7 +1235,7 @@ async function loadPrompt(shot,project,button){
   savedPrompts[shot]??={};
   savedPrompts[shot][type]=data.prompt;
   area.value=data.prompt;
-  status.textContent=data.cached?'已复用保存的提示词，未再次调用模型。':'提示词已生成。';
+  status.textContent=data.cached?'已复用，无额外调用。':'提示词已生成。';
   expandPromptArea(area);
  } catch(e){
   status.textContent='生成失败：'+e.message+(area.value?'；已保留上次结果。':'');

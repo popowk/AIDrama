@@ -1,67 +1,67 @@
 @extends('layout')
 @section('title','模型和提示词设置')
 @section('content')
-<div class="headline"><div><div class="eyebrow">MODELS & CREATIVE PROMPTS</div><h1>模型与提示词设置</h1><p class="muted">文本与图片模型左右独立配置。提示词提供可编辑的公开参考规则，也可切换成完全自定义版本。</p></div></div>
+<div class="headline"><h1>设置</h1></div>
 
 <div class="model-settings-grid">
-<section class="panel settings-panel"><h2>01 / 文本模型</h2><p class="muted small">用于分镜、纯口播/混合口播识别、画面文案和资产清单。</p>
+<section class="panel settings-panel"><h2>文本模型</h2>
 <form method="post" action="{{ route('settings.save') }}" class="form-stack" data-model-kind="text" data-inline-settings="model">@csrf
 <input type="hidden" name="kind" value="text">
-<label>文本 API Base URL<input type="url" name="api_base" value="{{ old('kind')==='text'?old('api_base',$textApiBase):$textApiBase }}" required placeholder="https://api.example.com/v1"><span class="hint">兼容 /chat/completions，只填写 Base URL。</span></label>
-<label>模型名称<input name="model" value="{{ old('kind')==='text'?old('model',$textModel):$textModel }}" maxlength="191" required placeholder="如 deepseek-chat"><span class="hint">可以通过下方按钮检测服务商提供的模型名称，选择后自动填入；也可直接填写。</span></label>
+<label>API Base URL<input type="url" name="api_base" value="{{ old('kind')==='text'?old('api_base',$textApiBase):$textApiBase }}" required placeholder="https://api.example.com/v1"></label>
+<label>API Key<input name="api_key" type="password" autocomplete="new-password" placeholder="{{ $textHasKey?'已加密保存，留空保留':'输入 API Key' }}"></label>
+<label>模型名称<input name="model" value="{{ old('kind')==='text'?old('model',$textModel):$textModel }}" maxlength="191" required placeholder="如 deepseek-chat"></label>
 <div class="model-discovery-controls">
 <button type="button" class="button outline model-detect"><span aria-hidden="true">⌕</span> 检测可用模型</button>
 <select class="model-detected-list" aria-label="选择检测到的文本模型" hidden disabled></select>
 <label class="model-show-all" hidden><input type="checkbox">显示全部模型</label>
 </div>
-<p class="model-discovery-state hint" role="status" aria-live="polite">检测使用当前 API 地址和密钥，不会修改已保存的设置。</p>
-<label>文本 API Key<input name="api_key" type="password" autocomplete="new-password" placeholder="{{ $textHasKey?'已加密保存，留空保留':'输入 API Key' }}"><span class="hint">{{ $textHasKey?'✓ 已保存密钥':'尚未设置密钥' }}</span></label>
+<p class="model-discovery-state hint" role="status" aria-live="polite"></p>
 <button class="button primary wide" type="submit">保存文本模型</button></form></section>
 
-<section class="panel settings-panel"><h2>02 / 图片模型</h2><p class="muted small">使用独立的图片 API，为普通角色、场景和道具生成真实图片文件。</p>
+<section class="panel settings-panel"><h2>图片模型</h2>
 <form method="post" action="{{ route('settings.save') }}" class="form-stack" data-model-kind="image" data-inline-settings="model">@csrf
 <input type="hidden" name="kind" value="image">
-<label>图片 API Base URL<input type="url" name="api_base" value="{{ old('kind')==='image'?old('api_base',$imageApiBase):$imageApiBase }}" required placeholder="https://api.example.com/v1"><span class="hint">使用 chatgpt2api 新版时填写以 /v1 结尾的 Base URL；同步兼容模式需支持 /images/generations。</span></label>
-<label>模型名称<input name="model" value="{{ old('kind')==='image'?old('model',$imageModel):$imageModel }}" maxlength="191" required placeholder="如 gpt-image-1"><span class="hint">先检测可用模型，再选择名称；其他兼容服务商也可手动填写。</span></label>
+<label>API Base URL<input type="url" name="api_base" value="{{ old('kind')==='image'?old('api_base',$imageApiBase):$imageApiBase }}" required placeholder="https://api.example.com/v1"></label>
+<label>API Key<input name="api_key" type="password" autocomplete="new-password" placeholder="{{ $imageHasKey?'已加密保存，留空保留':'输入 API Key' }}"></label>
+<label>模型名称<input name="model" value="{{ old('kind')==='image'?old('model',$imageModel):$imageModel }}" maxlength="191" required placeholder="如 gpt-image-1"></label>
 <div class="model-discovery-controls">
 <button type="button" class="button outline model-detect"><span aria-hidden="true">⌕</span> 检测可用模型</button>
 <select class="model-detected-list" aria-label="选择检测到的图片模型" hidden disabled></select>
 <label class="model-show-all" hidden><input type="checkbox">显示全部模型</label>
 </div>
-<p class="model-discovery-state hint" role="status" aria-live="polite">模型列表不保证接口具备实际生图权限或余额；选择后请点击保存图片模型。</p>
+<p class="model-discovery-state hint" role="status" aria-live="polite"></p>
 <label>图片生成模式<select name="delivery">
-<option value="chatgpt2api_tasks" @selected($imageDelivery==='chatgpt2api_tasks')>chatgpt2api 3.x · 异步任务（推荐，防 524、断线恢复）</option>
-<option value="openai_sync" @selected($imageDelivery==='openai_sync')>通用 OpenAI 兼容 · 同步生成（传统模式）</option>
-</select><span class="hint">异步模式使用 /api/image-tasks/generations 与 /api/image-tasks 查询；保存独立任务 ID，避免重复计费。普通图片模型不支持此协议时请选择同步。</span></label>
-<label>图片 API Key<input name="api_key" type="password" autocomplete="new-password" placeholder="{{ $imageHasKey?'已加密保存，留空保留':'输入 API Key' }}"><span class="hint">{{ $imageHasKey?'✓ 已保存密钥':'尚未设置密钥' }}</span></label>
+<option value="chatgpt2api_tasks" @selected($imageDelivery==='chatgpt2api_tasks')>chatgpt2api 3.x · 异步</option>
+<option value="openai_sync" @selected($imageDelivery==='openai_sync')>OpenAI 兼容 · 同步</option>
+</select></label>
 <button class="button primary wide" type="submit">保存图片模型</button></form></section>
 </div>
 
-<div class="section-heading space"><div><div class="eyebrow">PROMPT STUDIO</div><h2>03 / 提示词管理</h2></div><span class="muted small">6 类独立模板 · 按资产类别调用</span></div>
-<p class="muted">图片提示词按“人物 / 场景 / 道具”分开设置：对应类型的资产自动调用对应模板。每类可以单独选择参考版或自定义版，彼此互不影响；单个资产也能再单独覆盖。旧通用图片模板保留历史数据但不再参与生图。</p>
+<div class="section-heading space"><h2>提示词管理</h2></div>
+
 <div class="model-settings-grid prompt-settings-grid">
 @foreach($prompts as $kind=>$item)
 <section class="panel prompt-settings-panel">
-<div class="section-heading"><h2>{{ $item['label'] }}</h2><span class="chip">{{ $item['mode']==='custom'?'自定义生效':'参考版生效' }}</span></div>
-<p class="muted small">来源：<a class="source-link" href="{{ $item['source_url'] }}" target="_blank" rel="noopener noreferrer">{{ $item['source'] }}</a></p>
+<div class="section-heading"><h2>{{ $item['label'] }}</h2></div>
+<a class="source-link small" href="{{ $item['source_url'] }}" target="_blank" rel="noopener noreferrer">参考来源：{{ $item['source'] }}</a>
 <form method="post" action="{{ route('settings.prompts.save') }}" class="form-stack" data-inline-settings="prompt">@csrf
 <input type="hidden" name="kind" value="{{ $kind }}">
-<label>使用哪份提示词？
+<label>版本
 <select name="mode">
-<option value="reference" @selected($item['mode']==='reference')>公开指南参考版（可编辑）</option>
-<option value="custom" @selected($item['mode']==='custom')>我的自定义版</option>
+<option value="reference" @selected($item['mode']==='reference')>参考版</option>
+<option value="custom" @selected($item['mode']==='custom')>自定义版</option>
 </select></label>
 <label data-prompt-version="reference" @if($item['mode']!=='reference') hidden @endif>参考版提示词<textarea name="reference" rows="8" maxlength="25000" required @disabled($item['mode']!=='reference')>{{ $item['reference'] }}</textarea></label>
 <label data-prompt-version="custom" @if($item['mode']!=='custom') hidden @endif>自定义提示词<textarea name="custom" rows="8" maxlength="25000" placeholder="可留空" @disabled($item['mode']!=='custom')>{{ $item['custom'] }}</textarea></label>
-<button class="button primary" type="submit">保存并应用此类提示词</button>
+<button class="button primary" type="submit">保存</button>
 </form>
 <form method="post" action="{{ route('settings.prompts.reset',$kind) }}" class="prompt-reset" data-inline-settings="reset">@csrf
-<button class="button ghost" type="submit">恢复参考版默认内容</button>
+<button class="button ghost" type="submit">恢复默认</button>
 </form>
 </section>
 @endforeach
 </div>
-<section class="panel"><p class="muted small">强制素材规则不受自定义提示词影响：真实 Logo、品牌产品、型号及包装必须上传客户素材，不能用 AI 猜测。图片模型和视频平台的接口能力各不相同；当前对可灵和 Seedance 的实现是提示词适配，不直接提交视频生成任务。</p></section>
+
 
 <script>
 const modelDetectionEndpoint=@json(route('settings.models.detect'));
@@ -105,7 +105,7 @@ document.querySelectorAll('form[data-model-kind]').forEach(form=>{
   select.addEventListener('change',()=>{
     if(select.value){
       field.value=select.value;
-      status.textContent='已选择 '+select.value+'，点击“保存'+(kind==='image'?'图片':'文本')+'模型”后生效。模型列表不代表生成接口一定兼容。';
+      status.textContent='已选择，尚未保存';
     }
   });
   allToggle.addEventListener('change',renderOptions);
@@ -116,7 +116,7 @@ document.querySelectorAll('form[data-model-kind]').forEach(form=>{
     }
     button.disabled=true;
     resetResults();
-    status.textContent='正在自动识别服务商并检测模型列表…';
+    status.textContent='检测中…';
     const probeKey=apiKey.value;
     try{
       const response=await fetch(modelDetectionEndpoint,{
@@ -202,12 +202,8 @@ document.addEventListener('submit',async event=>{
       const field=form.querySelector('input[name="api_key"]');
       if(field&&field.value.trim()){
         field.value='';
-        const hint=field.parentElement?.querySelector('.hint');
-        if(hint)hint.textContent='✓ 密钥已加密保存';
+        field.placeholder='已加密保存，留空保留';
       }
-    }else if(kind==='prompt'){
-      const badge=form.closest('.prompt-settings-panel')?.querySelector('.chip');
-      if(badge)badge.textContent=data.mode==='custom'?'自定义生效':'参考版生效';
     }else if(kind==='reset'){
       const panel=form.closest('.prompt-settings-panel');
       const editor=panel?.querySelector('form[data-inline-settings="prompt"]');
@@ -216,8 +212,6 @@ document.addEventListener('submit',async event=>{
       if(mode)mode.value='reference';
       if(reference)reference.value=String(data.reference??'');
       if(editor)syncPromptVersion(editor);
-      const badge=panel?.querySelector('.chip');
-      if(badge)badge.textContent='参考版生效';
     }
     feedback.textContent='✓ '+(data.message||'已保存');
     feedback.classList.add('is-success');
