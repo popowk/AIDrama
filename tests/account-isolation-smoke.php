@@ -151,7 +151,7 @@ try{
         if(str_starts_with($route->uri(),'projects/')){
             checkAccounts(in_array(RequireAccount::class,$route->gatherMiddleware(),true),'all project routes use account guard: '.$route->uri());
         }
-        if(str_starts_with($route->uri(),'updates')||str_starts_with($route->uri(),'accounts'))
+        if(str_starts_with($route->uri(),'updates')||str_starts_with($route->uri(),'accounts')||str_starts_with($route->uri(),'admin'))
             checkAccounts(in_array(RequireAdmin::class,$route->gatherMiddleware(),true),'admin-only route: '.$route->uri());
     }
     expectHttp(403,fn()=>invokeAccount(accountRequest('/updates','GET',[],sessionFor($member)+['aidrama.admin'=>true]),

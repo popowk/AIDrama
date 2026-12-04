@@ -224,8 +224,16 @@ BASE_URL="http://127.0.0.1:18868"
 USER_COOKIE="$RUNNER_TEMP/account-user.cookies"
 INVITE_COOKIE="$RUNNER_TEMP/account-invited.cookies"
 ADMIN_CSRF="$PROJECT_CSRF"
-curl -fsS -b "$COOKIE" "$BASE_URL/accounts" > "$RUNNER_TEMP/accounts.html"
-grep -q '用户与分组' "$RUNNER_TEMP/accounts.html"
+curl -fsS -b "$COOKIE" "$BASE_URL/admin" > "$RUNNER_TEMP/accounts.html"
+grep -q 'aria-label="管理导航"' "$RUNNER_TEMP/accounts.html"
+grep -q 'aria-label="搜索账号"' "$RUNNER_TEMP/accounts.html"
+grep -q '公开注册：关闭' "$RUNNER_TEMP/accounts.html"
+curl -fsS -b "$COOKIE" "$BASE_URL/admin/groups" > "$RUNNER_TEMP/admin-groups.html"
+grep -q '新建分组' "$RUNNER_TEMP/admin-groups.html"
+curl -fsS -b "$COOKIE" "$BASE_URL/admin/system" > "$RUNNER_TEMP/admin-system.html"
+grep -q 'id="check-update"' "$RUNNER_TEMP/admin-system.html"
+grep -q 'data-library="styles"' "$RUNNER_TEMP/admin-system.html"
+curl -fsS -b "$COOKIE" "$BASE_URL/accounts" >/dev/null
 test "$(curl -sS -o /dev/null -w '%{http_code}' "$BASE_URL/register")" = "403"
 curl -fsS -b "$COOKIE" --data-urlencode "_token=$ADMIN_CSRF" --data-urlencode 'open=1' "$BASE_URL/accounts/registration" > /dev/null
 curl -fsS -c "$USER_COOKIE" "$BASE_URL/register" > "$RUNNER_TEMP/register.html"
@@ -243,6 +251,14 @@ test "$(curl -sS -b "$USER_COOKIE" -o /dev/null -w '%{http_code}' "$PROJECT_URL"
 test "$(curl -sS -b "$USER_COOKIE" -o /dev/null -w '%{http_code}' "$BASE_URL/projects/$PROJECT_ID/assets/$ASSET_ID/download")" = "404"
 test "$(curl -sS -b "$USER_COOKIE" -o /dev/null -w '%{http_code}' "$BASE_URL/updates")" = "403"
 test "$(curl -sS -b "$USER_COOKIE" -o /dev/null -w '%{http_code}' "$BASE_URL/accounts")" = "403"
+for SECTION in admin admin/groups admin/system; do
+  test "$(curl -sS -b "$USER_COOKIE" -o /dev/null -w '%{http_code}' "$BASE_URL/$SECTION")" = "403"
+done
+if grep -q 'href="[^"]*/admin"' "$RUNNER_TEMP/user-dashboard.html"; then echo 'Ordinary user sees management navigation' >&2; exit 1; fi
+curl -fsS -b "$COOKIE" "$BASE_URL/admin?q=ci-public-user" > "$RUNNER_TEMP/admin-filter.html"
+grep -q 'ci-public-user' "$RUNNER_TEMP/admin-filter.html"
+curl -fsS -b "$COOKIE" "$BASE_URL/admin?q=no-matching-user-ci" > "$RUNNER_TEMP/admin-empty.html"
+grep -q '没有匹配的用户' "$RUNNER_TEMP/admin-empty.html"
 USER_CSRF="$(sed -n 's/.*name="csrf-token" content="\([^"]*\)".*/\1/p' "$RUNNER_TEMP/user-dashboard.html" | head -1)"
 curl -fsS -b "$USER_COOKIE" -D "$RUNNER_TEMP/user-project.headers" --data-urlencode "_token=$USER_CSRF" --data-urlencode 'name=用户独立项目' --data-urlencode 'script=独立测试剧本' --data-urlencode 'style=测试风格' --data-urlencode 'shot_limit=15' "$BASE_URL/projects" >/dev/null
 USER_PROJECT="$(sed -n 's/^[Ll]ocation: \(.*\/projects\/[0-9]*\).*/\1/p' "$RUNNER_TEMP/user-project.headers" | head -1 | tr -d '\r')"
@@ -255,7 +271,7 @@ GROUP_ID="$(php -r '$p=new PDO("mysql:host=127.0.0.1;dbname=aidrama_install_e2e"
 test -n "$GROUP_ID"
 curl -fsS -b "$COOKIE" --data-urlencode "_token=$ADMIN_CSRF" --data-urlencode 'kind=text' --data-urlencode 'api_base=https://api.openai.com/v1' --data-urlencode 'api_key=ci-invite-group-secret' --data-urlencode 'model=ci-group-text' "$BASE_URL/accounts/groups/$GROUP_ID/model" >/dev/null
 curl -fsS -b "$COOKIE" -c "$COOKIE" --data-urlencode "_token=$ADMIN_CSRF" "$BASE_URL/accounts/groups/$GROUP_ID/invite" >/dev/null
-curl -fsS -b "$COOKIE" "$BASE_URL/accounts" > "$RUNNER_TEMP/group-invite.html"
+curl -fsS -b "$COOKIE" "$BASE_URL/admin/groups" > "$RUNNER_TEMP/group-invite.html"
 INVITE_URL="$(sed -n 's/.*id="new-invite" readonly value="\([^"]*\)".*/\1/p' "$RUNNER_TEMP/group-invite.html" | head -1)"
 test -n "$INVITE_URL"
 INVITE_TOKEN="${INVITE_URL##*invite=}"

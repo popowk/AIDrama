@@ -13,8 +13,7 @@
     <a href="{{ route('home') }}" @if(request()->routeIs('home','project.show')) aria-current="page" @endif>项目</a>
     <a href="{{ route('settings') }}" @if(request()->routeIs('settings')) aria-current="page" @endif>设置</a>
     @if(\App\Services\AccountContext::admin())
-        <a href="{{ route('accounts.index') }}" @if(request()->routeIs('accounts.index')) aria-current="page" @endif>用户与分组</a>
-        <a href="{{ route('updates.index') }}" @if(request()->routeIs('updates.index')) aria-current="page" @endif>更新</a>
+        <a href="{{ route('admin.index') }}" @if(request()->routeIs('admin.*','accounts.*','updates.*')) aria-current="page" @endif>管理</a>
     @endif
     @include('theme-control')
     <form method="post" action="{{ route('logout') }}">
