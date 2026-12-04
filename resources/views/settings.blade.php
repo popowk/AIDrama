@@ -6,7 +6,7 @@
 <div class="model-settings-grid">
 <section class="panel settings-panel"><h2>文本模型</h2>
 @if($account??null)
-<div class="model-source-row"><strong>{{ $account->text_source==='group'?'分组模型':'个人模型' }}</strong><span class="muted">{{ $effectiveModels['ai.text.model']??'未配置' }}</span>
+<div class="model-source-row" data-model-source><strong data-current-source>{{ $account->text_source==='group'?'分组模型':'个人模型' }}</strong><span class="muted" data-effective-model>{{ $effectiveModels['ai.text.model']??'未配置' }}</span>
 @if($groupTextReady)<form method="post" action="{{ route('settings.source') }}">@csrf<input type="hidden" name="kind" value="text"><input type="hidden" name="source" value="{{ $account->text_source==='group'?'personal':'group' }}"><button class="button outline" type="submit">{{ $account->text_source==='group'?'使用个人模型':'使用分组模型' }}</button></form>@endif</div>
 @if($account->text_source==='group')<details class="personal-model-editor"><summary>配置个人模型</summary>@endif
 @endif
@@ -25,7 +25,7 @@
 
 <section class="panel settings-panel"><h2>图片模型</h2>
 @if($account??null)
-<div class="model-source-row"><strong>{{ $account->image_source==='group'?'分组模型':'个人模型' }}</strong><span class="muted">{{ $effectiveModels['ai.image.model']??'未配置' }}</span>
+<div class="model-source-row" data-model-source><strong data-current-source>{{ $account->image_source==='group'?'分组模型':'个人模型' }}</strong><span class="muted" data-effective-model>{{ $effectiveModels['ai.image.model']??'未配置' }}</span>
 @if($groupImageReady)<form method="post" action="{{ route('settings.source') }}">@csrf<input type="hidden" name="kind" value="image"><input type="hidden" name="source" value="{{ $account->image_source==='group'?'personal':'group' }}"><button class="button outline" type="submit">{{ $account->image_source==='group'?'使用个人模型':'使用分组模型' }}</button></form>@endif</div>
 @if($account->image_source==='group')<details class="personal-model-editor"><summary>配置个人模型</summary>@endif
 @endif
@@ -213,6 +213,18 @@ document.addEventListener('submit',async event=>{
       if(field&&field.value.trim()){
         field.value='';
         field.placeholder='已加密保存，留空保留';
+      }
+      if(data.source==='personal'){
+        const panel=form.closest('.settings-panel');
+        const row=panel?.querySelector('[data-model-source]');
+        if(row){
+          row.querySelector('[data-current-source]').textContent='个人模型';
+          row.querySelector('[data-effective-model]').textContent=data.model||'未配置';
+          const source=row.querySelector('input[name="source"]');
+          if(source){source.value='group';row.querySelector('button[type="submit"]').textContent='使用分组模型';}
+        }
+        const wrapper=form.closest('.personal-model-editor');
+        if(wrapper){wrapper.before(form,feedback);wrapper.remove();}
       }
     }else if(kind==='reset'){
       const panel=form.closest('.prompt-settings-panel');
