@@ -1,37 +1,33 @@
 @extends('layout')
-@section('title','程序更新')
+@section('title','系统 · 管理')
 @section('content')
-<div class="headline"><h1>程序更新</h1></div>
-<section class="panel settings-panel">
-<h2>程序版本</h2>
-<div class="stats"><div><strong id="current-version">{{ $current }}</strong><small>当前版本</small></div><div><strong id="latest-version">—</strong><small>最新版本</small></div><div><strong id="update-state">待检查</strong><small>更新状态</small></div></div>
-<div class="button-row update-buttons">
-<button class="button outline" type="button" id="check-update">检查更新</button>
-<button class="button primary" type="button" id="apply-update" disabled>一键更新</button>
-</div>
-<p id="update-message" class="muted" role="status" aria-live="polite"></p>
-
-
-</section>
-<section class="panel settings-panel library-update-panel">
-<div class="section-heading"><h2>视觉风格库</h2></div>
-
-@foreach(['styles'=>'视觉风格库'] as $kind=>$label)
-<div class="library-update-row" data-library="{{ $kind }}">
-    <div class="library-update-desc">
-
-        <p class="muted small">
-          当前：<span class="library-current">{{ $libraryCurrent[$kind]['version'] }}</span>
-          · 最新：<span class="library-latest">待检查</span>
-          · <span class="library-status">{{ $libraryCurrent[$kind]['count'] }} 项 · 待检查</span>
-        </p>
+@include('admin-nav',['section'=>'system'])
+<section class="panel admin-panel">
+    <div class="section-heading">
+        <h2>版本管理</h2>
+        <button class="button outline" type="button" id="check-update">检查更新</button>
     </div>
-    <button type="button" class="button outline library-check" data-kind="{{ $kind }}">检查</button>
-    <button type="button" class="button primary library-apply" data-kind="{{ $kind }}" disabled>更新</button>
-</div>
-@endforeach
-<p id="library-message" class="hint" role="status" aria-live="polite"></p>
-
+    <div class="admin-update-grid admin-table-head" aria-hidden="true">
+        <span>项目</span><span>当前版本</span><span>最新版本</span><span>状态</span><span>操作</span>
+    </div>
+    <div class="admin-update-grid admin-update-row">
+        <strong>程序</strong>
+        <strong id="current-version">{{ $current }}</strong>
+        <strong id="latest-version">—</strong>
+        <span id="update-state">待检查</span>
+        <button class="button primary" type="button" id="apply-update" disabled>一键更新</button>
+    </div>
+    <p id="update-message" class="muted small" role="status" aria-live="polite"></p>
+    @foreach(['styles'=>'视觉风格库'] as $kind=>$label)
+        <div class="admin-update-grid admin-update-row" data-library="{{ $kind }}">
+            <strong>{{ $label }} <small class="muted">{{ $libraryCurrent[$kind]['count'] }} 项</small></strong>
+            <span class="library-current">{{ $libraryCurrent[$kind]['version'] }}</span>
+            <span class="library-latest">—</span>
+            <span class="library-status">待检查</span>
+            <button type="button" class="button primary library-apply" data-kind="{{ $kind }}" disabled>更新</button>
+        </div>
+    @endforeach
+    <p id="library-message" class="muted small" role="status" aria-live="polite"></p>
 </section>
 <script>
 const checkBtn=document.getElementById('check-update');
@@ -43,6 +39,8 @@ const endpointCheck=@json(route('updates.check'));
 const endpointApply=@json(route('updates.apply'));
 const endpointStatus=@json(route('updates.status'));
 let versionAvailable=false,updating=false,pollTimer=null;
+let checkingProgram=false,checkingLibraries=false,libraryApplying=false;
+function syncCheckButton(){checkBtn.disabled=updating||checkingProgram||checkingLibraries||libraryApplying;}
 let attemptId='',requestPending=false,settledAt=0,pollBusy=false,requestError='';
 const activeStates=['checking','downloading','verifying','extracting','migrating','activating'];
 const labels={idle:'待检查',checking:'检查中',downloading:'下载中',verifying:'校验中',extracting:'解压中',migrating:'迁移中',activating:'切换中',done:'更新完成',failed:'更新失败'};
@@ -50,7 +48,7 @@ function setMessage(m){label.textContent=m;}
 function stopTracking(){
  updating=false;
  clearTimeout(pollTimer);pollTimer=null;
- checkBtn.disabled=false;applyBtn.disabled=!versionAvailable;
+ syncCheckButton();applyBtn.disabled=!versionAvailable;
 }
 function scheduleStatus(){
  if(updating&&!pollTimer)pollTimer=setTimeout(()=>{pollTimer=null;refreshStatus();},2500);
@@ -116,8 +114,8 @@ async function refreshStatus(){
  }
 }
 checkBtn.addEventListener('click',async()=>{
- if(updating)return;
- checkBtn.disabled=true;applyBtn.disabled=true;setMessage('正在连接 GitHub 检查版本…');
+ if(updating||checkingProgram||libraryApplying)return;
+ checkingProgram=true;syncCheckButton();applyBtn.disabled=true;setMessage('正在连接 GitHub 检查版本…');
  try{
   const res=await fetch(endpointCheck,{credentials:'same-origin',headers:{'Accept':'application/json'},cache:'no-store'});
   const data=await res.json();
@@ -134,10 +132,10 @@ checkBtn.addEventListener('click',async()=>{
     : (versionAvailable?'检测到 '+data.latest+'，可以一键更新。':'当前已是最新正式版。'));
   }
  }catch(e){if(!updating)setMessage('检查失败：'+e.message);versionAvailable=false;applyBtn.disabled=true;}
- finally{checkBtn.disabled=updating;}
+ finally{checkingProgram=false;syncCheckButton();}
 });
 applyBtn.addEventListener('click',async()=>{
- if(updating||!versionAvailable)return;
+ if(updating||checkingProgram||checkingLibraries||libraryApplying||!versionAvailable)return;
  if(!confirm('安装 GitHub 正式版并迁移数据库？请先备份 MySQL；迁移失败时可能已执行部分结构变更。'))return;
  const id=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
  requestPending=true;settledAt=0;requestError='';
@@ -166,11 +164,12 @@ document.querySelectorAll('[data-library]').forEach(row=>{
   libraryRows[row.dataset.library]=row;
 });
 async function checkLibraryVersions(only=null){
+  if(updating||checkingLibraries||libraryApplying)return;
+  checkingLibraries=true;syncCheckButton();
   const rows=only?[libraryRows[only]].filter(Boolean):Object.values(libraryRows);
   for(const row of rows){
     row.querySelector('.library-status').textContent='正在连接 GitHub…';
     row.querySelector('.library-apply').disabled=true;
-    row.querySelector('.library-check').disabled=true;
   }
   try{
     const response=await fetch(endpointLibraryCheck+(only?'?kind='+encodeURIComponent(only):''),{
@@ -193,18 +192,18 @@ async function checkLibraryVersions(only=null){
     for(const row of rows)
       row.querySelector('.library-status').textContent='暂时无法检查';
   }finally{
-    for(const row of rows)
-      row.querySelector('.library-check').disabled=false;
+    checkingLibraries=false;syncCheckButton();
   }
 }
 checkBtn.addEventListener('click',()=>checkLibraryVersions());
 for(const row of Object.values(libraryRows)){
-  row.querySelector('.library-check').addEventListener('click',()=>checkLibraryVersions(row.dataset.library));
   row.querySelector('.library-apply').addEventListener('click',async event=>{
+    if(updating||checkingProgram||checkingLibraries||libraryApplying)return;
     const kind=event.currentTarget.dataset.kind;
     const label='视觉风格库';
     if(!confirm('将更新'+label+'的官方文字描述内容；不会覆盖你的自定义提示词或已有项目。确定继续？'))return;
     const apply=event.currentTarget;
+    libraryApplying=true;syncCheckButton();
     apply.disabled=true;
     row.querySelector('.library-status').textContent='正在更新…';
     libraryNotice.textContent='正在下载并验证'+label+'的独立数据版本…';
@@ -223,7 +222,8 @@ for(const row of Object.values(libraryRows)){
     }catch(e){
       row.querySelector('.library-status').textContent='更新失败';
       libraryNotice.textContent=label+'更新失败：'+(e.message||String(e));
-    }
+      apply.disabled=false;
+    }finally{libraryApplying=false;syncCheckButton();}
   });
 }
 refreshStatus();
