@@ -331,3 +331,5 @@ details[open]>summary .admin-edit-label:after{transform:rotate(225deg);margin-to
     .admin-user-form button{grid-column:1/-1}
     .admin-create-group input{flex:1;width:auto;min-width:90px}
 }
+
+@media(max-width:760px){.admin-update-grid [data-label]:before{content:attr(data-label);display:block;font-size:12px;font-weight:400;color:var(--muted);margin-bottom:3px}}
