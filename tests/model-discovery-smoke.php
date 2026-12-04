@@ -210,6 +210,6 @@ try{
     verifyModel(str_contains($e->getMessage(),'纯密钥')&&!str_contains($e->getMessage(),'test-key'),
         'malformed key is rejected without exposure');
 }
-Http::assertNothingSent();
+verifyModel(Http::recorded()->isEmpty(),'invalid key must not send HTTP request');
 
 echo "Model /v1/models discovery, kind-aware selector, saved-key origin pinning and unsaved-key safety passed\n";
