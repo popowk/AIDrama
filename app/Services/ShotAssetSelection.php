@@ -183,10 +183,7 @@ final class ShotAssetSelection
             ->where('is_archived',false)->orderBy('id')->limit(100)
             ->get(['id','type','name','description']);
         if($assets->isEmpty())return [];
-        $keys=DB::table('settings')->whereIn('key',[
-            'ai.text.api_base','ai.api_base','ai.text.api_key','ai.api_key',
-            'ai.text.model','ai.model',
-        ])->pluck('value','key');
+        $keys=ScopedSettings::models();
         $enc=(string)($keys['ai.text.api_key']??$keys['ai.api_key']??'');
         $model=trim((string)($keys['ai.text.model']??$keys['ai.model']??''));
         $base=rtrim((string)($keys['ai.text.api_base']??$keys['ai.api_base']??'https://api.openai.com/v1'),'/');
