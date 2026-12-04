@@ -57,11 +57,15 @@ Route::middleware(RequireAccount::class)->group(function() {
         Route::post('/accounts/registration',[AccountAdminController::class,'registration'])->name('accounts.registration');
         Route::post('/accounts/groups',[AccountAdminController::class,'createGroup'])->name('accounts.groups.create');
         Route::post('/accounts/groups/{group}',[AccountAdminController::class,'renameGroup'])->whereNumber('group')->name('accounts.groups.rename');
+        Route::post('/accounts/groups/{group}/limits',[AccountAdminController::class,'limits'])->whereNumber('group')->name('accounts.groups.limits');
+        Route::post('/accounts/{account}/reset-password',[AccountAdminController::class,'resetPassword'])->middleware('throttle:5,1,account-reset:')->whereNumber('account')->name('accounts.password.reset');
         Route::post('/accounts/groups/{group}/model',[AccountAdminController::class,'model'])->whereNumber('group')->name('accounts.groups.model');
         Route::post('/accounts/groups/{group}/invite',[AccountAdminController::class,'invite'])->middleware('throttle:10,1')->whereNumber('group')->name('accounts.groups.invite');
         Route::post('/accounts/invites/{invite}/revoke',[AccountAdminController::class,'revoke'])->whereNumber('invite')->name('accounts.invites.revoke');
         Route::post('/accounts/{account}',[AccountAdminController::class,'account'])->whereNumber('account')->name('accounts.save');
     });
+    Route::get('/account/password',[AccountController::class,'passwordPage'])->name('account.password');
+    Route::post('/account/password',[AccountController::class,'changePassword'])->middleware('throttle:5,1,account-password:')->name('account.password.save');
     Route::post('/settings/source',[AccountController::class,'source'])->name('settings.source');
     Route::get('/settings',[StudioController::class,'settings'])->name('settings');
     Route::post('/settings/models/detect',[StudioController::class,'detectModels'])
