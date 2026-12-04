@@ -145,7 +145,7 @@ class AssetController
         DB::table('assets')->where('id',$asset)->where('project_id',$id)->update([
             'file_path'=>$stored,'source_kind'=>'upload',
             'image_status'=>'uploaded','image_started_at'=>null,'image_error'=>null,
-            'image_task_id'=>null,'image_remote_status'=>null,'image_poll_after'=>null,
+            'image_task_id'=>null,'image_remote_status'=>null,'image_config_fingerprint'=>null,'image_poll_after'=>null,
             'image_resume_attempted'=>false,'updated_at'=>now(),
         ]);
         return $this->saveReply('已保存客户上传的真实参考素材：'.$record->name,
@@ -246,6 +246,7 @@ class AssetController
         }
         $claimed=$query->update([
             'image_task_id'=>$taskId,'image_status'=>'generating',
+            'image_config_fingerprint'=>\App\Services\AccountContext::id()===null?null:\App\Services\ScopedSettings::imageFingerprint(),
             'image_started_at'=>now(),'image_poll_after'=>now()->addSeconds(25),
             'image_remote_status'=>'submitting','image_resume_attempted'=>false,
             'image_error'=>null,'updated_at'=>now(),
@@ -369,6 +370,13 @@ class AssetController
         }
 
         $taskId=(string)$record->image_task_id;
+        // Never query or resubmit a prior task using a changed provider/key.
+        if(\App\Services\AccountContext::id()!==null&&
+            !hash_equals((string)$record->image_config_fingerprint,\App\Services\ScopedSettings::imageFingerprint())){
+            DB::table('assets')->where('id',$asset)->where('project_id',$id)->where('image_task_id',$taskId)
+                ->where('image_status','generating')->update(['image_status'=>'error','image_error'=>'图片任务的模型配置已改变，请恢复原配置后重新查询；未重新提交任务。','updated_at'=>now()]);
+            return $this->imageState(DB::table('assets')->where('id',$asset)->first());
+        }
         // A provider check plus image download can exceed the old six-second claim.
         $lease=now()->addSeconds(65);
         $claimed=DB::table('assets')->where('id',$asset)->where('project_id',$id)
