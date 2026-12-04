@@ -52,7 +52,11 @@ $app=Application::configure(basePath: $release)
     ->withMiddleware(function(Middleware $middleware):void {
         $middleware->append(\App\Http\Middleware\SecurityHeaders::class);
     })
-    ->withExceptions(function(Exceptions $exceptions):void {})
+    ->withExceptions(function(Exceptions $exceptions):void {
+        // Validation redirects must never flash credentials or invite tokens
+        // into the session's old form input.
+        $exceptions->dontFlash(['current_password','password','password_confirmation','api_key','invite']);
+    })
     ->create();
 
 if($installed) {

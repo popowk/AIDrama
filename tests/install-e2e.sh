@@ -60,6 +60,11 @@ curl -fsS -b "$COOKIE" -c "$COOKIE" http://127.0.0.1:18868/login > "$RUNNER_TEMP
 grep -q 'data-theme-select aria-label="界面主题"' "$RUNNER_TEMP/login.html"
 if grep -Fq "@include('theme-control')" "$RUNNER_TEMP/login.html"; then echo 'Uncompiled theme include: login' >&2; exit 1; fi
 grep -q 'AIDrama' "$RUNNER_TEMP/login.html"
+if grep -Eq 'name="username"[^>]*(placeholder|value)="admin"' "$RUNNER_TEMP/login.html"; then
+  echo 'Login account must not suggest or prefill admin' >&2
+  exit 1
+fi
+grep -q 'name="username" value=""' "$RUNNER_TEMP/login.html"
 TOKEN_LOGIN="$(sed -n 's/.*name="_token" value="\([^"]*\)".*/\1/p' "$RUNNER_TEMP/login.html" | head -1)"
 test -n "$TOKEN_LOGIN"
 curl -sS -b "$COOKIE" -c "$COOKIE" -D "$RUNNER_TEMP/login.headers" \
