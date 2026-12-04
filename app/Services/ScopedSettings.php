@@ -49,8 +49,11 @@ final class ScopedSettings
     public static function imageFingerprint():string
     {
         $rows=self::models();$values=[];
-        foreach(['api_base','api_key','model','delivery'] as $field)$values[]=$rows['ai.image.'.$field]??null;
-        return hash('sha256',json_encode($values,JSON_THROW_ON_ERROR));
+        foreach(['api_base','model','delivery'] as $field)$values[]=$rows['ai.image.'.$field]??null;
+        try{$values[]=\Illuminate\Support\Facades\Crypt::decryptString((string)($rows['ai.image.api_key']??''));}
+        catch(\Throwable $e){$values[]=null;}
+        // Equal provider credentials remain equivalent if they are re-encrypted.
+        return hash_hmac('sha256',json_encode($values,JSON_THROW_ON_ERROR),(string)config('app.key'));
     }
 
     public static function model(string $key):?string
