@@ -178,4 +178,38 @@ try{
         'redirect is blocked, no forwarding of bearer token');
 }
 
+// Non-ConnectionException errors used to be misleadingly reported as CA failures.
+Http::swap(new \Illuminate\Http\Client\Factory());
+Http::fake(function(){
+    throw new \RuntimeException('cURL error 60: private raw diagnostic secret-test-value');
+});
+try{
+    $service->discover('text','https://1.1.1.1/v1','ci-only-key');
+    verifyModel(false,'request exception cannot become successful detection');
+}catch(RuntimeException $e){
+    verifyModel(str_contains($e->getMessage(),'cURL 60')&&
+        str_contains($e->getMessage(),'诊断编号')&&
+        !str_contains($e->getMessage(),'secret-test-value'),'classify wrapped curl failure without leaking raw details');
+}
+Http::swap(new \Illuminate\Http\Client\Factory());
+Http::fake(function(){throw new \InvalidArgumentException('private component failure secret-test-value');});
+try{
+    $service->discover('text','https://1.1.1.1/v1','ci-only-key');
+    verifyModel(false,'malformed component cannot become successful detection');
+}catch(RuntimeException $e){
+    verifyModel(str_contains($e->getMessage(),'组件兼容性')&&str_contains($e->getMessage(),'诊断编号')&&
+        !str_contains($e->getMessage(),'secret-test-value')&&!str_contains($e->getMessage(),'CA 证书'),
+        'generic component failure is not misclassified as CA');
+}
+Http::swap(new \Illuminate\Http\Client\Factory());
+Http::fake();
+try{
+    $service->discover('text','https://1.1.1.1/v1',"Bearer test-key");
+    verifyModel(false,'invalid authorization header must be rejected');
+}catch(RuntimeException $e){
+    verifyModel(str_contains($e->getMessage(),'纯密钥')&&!str_contains($e->getMessage(),'test-key'),
+        'malformed key is rejected without exposure');
+}
+Http::assertNothingSent();
+
 echo "Model /v1/models discovery, kind-aware selector, saved-key origin pinning and unsaved-key safety passed\n";
