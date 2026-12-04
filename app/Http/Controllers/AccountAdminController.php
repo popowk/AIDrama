@@ -2,6 +2,7 @@
 namespace App\Http\Controllers;
 
 use App\Services\ModelEndpoint;
+use App\Services\ModelUsage;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
@@ -30,6 +31,19 @@ final class AccountAdminController
             ->select('accounts.id','accounts.username','accounts.group_id','accounts.enabled','accounts.created_at',
                 'accounts.text_source','accounts.image_source','account_groups.name as group_name')
             ->orderByDesc('accounts.id')->paginate(50);
+        $groupUsage=ModelUsage::today()->whereNotNull('group_id')->selectRaw('group_id, kind, COUNT(*) as total')
+            ->groupBy('group_id','kind')->get()->groupBy('group_id');
+        $groups->each(static function($group)use($groupUsage){
+            $group->usage=($groupUsage[$group->id]??collect())->pluck('total','kind')->all();
+        });
+        $userUsage=ModelUsage::today()->whereIn('account_id',$accounts->getCollection()->pluck('id'))
+            ->selectRaw('account_id, kind, group_id, COUNT(*) as total')->groupBy('account_id','kind','group_id')
+            ->get()->groupBy('account_id');
+        $accounts->getCollection()->each(static function($account)use($userUsage){
+            $account->usage=['text'=>['personal'=>0,'group'=>0],'image'=>['personal'=>0,'group'=>0]];
+            foreach($userUsage[$account->id]??[] as $row)
+                $account->usage[$row->kind][$row->group_id===null?'personal':'group']+=(int)$row->total;
+        });
         $invites=DB::table('account_invites')->join('account_groups','account_invites.group_id','=','account_groups.id')
             ->select('account_invites.id','account_invites.expires_at','account_invites.used_at','account_invites.revoked_at','account_groups.name as group_name')
             ->orderByDesc('account_invites.id')->limit(50)->get();
@@ -87,6 +101,36 @@ final class AccountAdminController
                 ]],['group_id','key'],['value','updated_at']);
         });
         return back()->with('ok','分组模型已保存');
+    }
+
+    public function limits(Request $request,int $group)
+    {
+        $v=$request->validate([
+            'text_daily_limit'=>'required|integer|min:0|max:100000',
+            'image_daily_limit'=>'required|integer|min:0|max:100000',
+            'member_text_daily_limit'=>'required|integer|min:0|max:100000',
+            'member_image_daily_limit'=>'required|integer|min:0|max:100000',
+        ]);
+        DB::transaction(static function()use($group,$v){
+            DB::table('account_groups')->where('id',$group)->lockForUpdate()->first()??abort(404);
+            DB::table('account_groups')->where('id',$group)->update($v+['updated_at'=>now()]);
+        });
+        return back()->with('ok','分组额度已保存');
+    }
+
+    public function resetPassword(int $account)
+    {
+        $temporary=bin2hex(random_bytes(16));
+        $username=DB::transaction(static function()use($account,$temporary){
+            $row=DB::table('accounts')->where('id',$account)->lockForUpdate()->first()??abort(404);
+            DB::table('accounts')->where('id',$account)->update([
+                'password_hash'=>password_hash(hash('sha256',$temporary),PASSWORD_DEFAULT),
+                'must_change_password'=>true,'password_reset_expires_at'=>now()->addHours(24),
+                'session_version'=>(int)$row->session_version+1,'updated_at'=>now(),
+            ]);
+            return $row->username;
+        });
+        return back()->with('temporary_password',['username'=>$username,'password'=>$temporary]);
     }
 
     public function invite(int $group)
