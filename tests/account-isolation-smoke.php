@@ -130,6 +130,23 @@ try{
             expectHttp(404,fn()=>invokeAccount(accountRequest($url,'GET',[],sessionFor($public)),fn()=>response('unexpected')));
     foreach(['/projects/'.$shared.'/generation/run','/projects/'.$shared.'/assets/123/generate','/projects/'.$shared.'/assets/cleanup','/projects/'.$shared.'/shots/123/prompt'] as $url)
         expectHttp(404,fn()=>invokeAccount(accountRequest($url,'POST',[],sessionFor($public)),fn()=>response('unexpected')));
+    // Numeric Laravel throttles share an IP signature unless a prefix
+    // is specified. Polling and previews must not consume a paid action,
+    // login or update bucket. Normal/reference generation share one cap.
+    $buckets=[];
+    foreach(app('router')->getRoutes() as $route){
+        foreach($route->gatherMiddleware() as $middleware){
+            if(!preg_match('/^throttle:\d+,1(?:,(.*))?$/D',$middleware,$match))continue;
+            $bucket=$match[1]??'';
+            checkAccounts($bucket!=='','route has independent throttle bucket: '.$route->getName());
+            $buckets[$bucket][]=$route->getName();
+        }
+    }
+    foreach($buckets as $bucket=>$names){
+        sort($names);
+        checkAccounts(count($names)===1||($bucket==='asset.generate:'&&$names===['asset.generate','asset.generateReference']),
+            'only intentional image generation bucket may be shared');
+    }
     foreach(app('router')->getRoutes() as $route){
         if(str_starts_with($route->uri(),'projects/')){
             checkAccounts(in_array(RequireAccount::class,$route->gatherMiddleware(),true),'all project routes use account guard: '.$route->uri());
