@@ -2,6 +2,9 @@
 @section('title','用户与分组')
 @section('content')
 <div class="headline"><h1>用户与分组</h1></div>
+@if(session('temporary_password'))
+<div class="notice success" role="status"><label>{{ session('temporary_password.username') }} 的临时密码（24 小时有效，仅此次显示）<input id="temporary-password" readonly value="{{ session('temporary_password.password') }}" onclick="this.select()"></label><button type="button" class="button outline" data-copy-input="temporary-password">复制</button></div>
+@endif
 <section class="panel">
 <div class="section-heading"><h2>注册设置</h2></div>
 <form method="post" action="{{ route('accounts.registration') }}" class="button-row">@csrf
@@ -20,6 +23,15 @@
 <form method="post" action="{{ route('accounts.groups.rename',$group->id) }}" class="button-row">@csrf<label>分组名称<input name="name" value="{{ $group->name }}" maxlength="100" required></label><button class="button outline">保存</button></form>
 <form method="post" action="{{ route('accounts.groups.invite',$group->id) }}">@csrf<button class="button outline">生成邀请链接</button></form>
 </div>
+<form method="post" action="{{ route('accounts.groups.limits',$group->id) }}" class="form-stack quota-form">@csrf
+<div class="section-heading"><h3>每日分组额度</h3><span class="muted small">文本 {{ $group->usage['text']??0 }}/{{ $group->text_daily_limit }} · 图片 {{ $group->usage['image']??0 }}/{{ $group->image_daily_limit }}</span></div>
+<div class="quota-grid">
+@foreach(['text_daily_limit'=>'分组文本','image_daily_limit'=>'分组图片','member_text_daily_limit'=>'每人文本','member_image_daily_limit'=>'每人图片'] as $field=>$label)
+<label>{{ $label }}<input type="number" name="{{ $field }}" value="{{ $group->$field }}" min="0" max="100000" required></label>
+@endforeach
+</div>
+<div class="button-row"><button class="button outline">保存额度</button><span class="muted small">0 为停止新调用</span></div>
+</form>
 <div class="model-settings-grid">
 @foreach(['text'=>'文本模型','image'=>'图片模型'] as $kind=>$label)
 <form class="form-stack panel" method="post" action="{{ route('accounts.groups.model',$group->id) }}">@csrf
@@ -39,13 +51,17 @@
 <section class="panel">
 <div class="section-heading"><h2>用户</h2><span>{{ $accounts->total() }}</span></div>
 @forelse($accounts as $account)
-<form method="post" action="{{ route('accounts.save',$account->id) }}" class="account-user-row">@csrf
+<div class="account-user-entry"><form method="post" action="{{ route('accounts.save',$account->id) }}" class="account-user-row">@csrf
 <strong>{{ $account->username }}</strong>
 <label>分组<select name="group_id"><option value="">不分组</option>@foreach($groups as $group)<option value="{{ $group->id }}" @selected((int)$account->group_id===(int)$group->id)>{{ $group->name }}</option>@endforeach</select></label>
 <label>状态<select name="enabled"><option value="1" @selected($account->enabled)>启用</option><option value="0" @selected(!$account->enabled)>停用</option></select></label>
 <span class="muted small">{{ $account->text_source==='group'?'组内文本':'个人文本' }} / {{ $account->image_source==='group'?'组内图片':'个人图片' }}</span>
 <button class="button outline">保存</button>
 </form>
+<div class="button-row user-usage-row">
+<span class="muted small">今日分组：文本 {{ $account->usage['text']['group'] }} / 图片 {{ $account->usage['image']['group'] }} · 个人：文本 {{ $account->usage['text']['personal'] }} / 图片 {{ $account->usage['image']['personal'] }}</span>
+<form method="post" action="{{ route('accounts.password.reset',$account->id) }}" onsubmit="return confirm('重置此账号密码并使其全部原会话失效？')">@csrf<button class="button outline">重置密码</button></form>
+</div></div>
 @empty<p class="empty">暂无用户</p>@endforelse
 {{ $accounts->links() }}
 </section>
@@ -58,10 +74,12 @@
 @empty<p class="empty">暂无邀请</p>@endforelse
 </details></section>
 <script>
-document.getElementById('copy-invite')?.addEventListener('click',async event=>{
- const input=document.getElementById('new-invite');
- try{await navigator.clipboard.writeText(input.value);event.currentTarget.textContent='已复制';}
+document.getElementById('copy-invite')?.setAttribute('data-copy-input','new-invite');
+document.querySelectorAll('[data-copy-input]').forEach(button=>button.addEventListener('click',async()=>{
+ const input=document.getElementById(button.dataset.copyInput);
+ if(!input)return;
+ try{await navigator.clipboard.writeText(input.value);button.textContent='已复制';}
  catch(e){input.select();}
-});
+}));
 </script>
 @endsection

@@ -85,6 +85,7 @@ class PromptBuilder
         $endpoint=ModelEndpoint::parse($base);
         $base=$endpoint['base'];
         $transport=ModelEndpoint::options($endpoint);
+        ModelUsage::reserve('text');
         $response=Http::withToken($key)->acceptJson()->asJson()
             ->withoutRedirecting()->withOptions($transport)->connectTimeout(12)->timeout(145)
             ->post($base.'/chat/completions',[

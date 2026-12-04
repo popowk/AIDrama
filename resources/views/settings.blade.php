@@ -1,13 +1,14 @@
 @extends('layout')
 @section('title','模型和提示词设置')
 @section('content')
-<div class="headline"><h1>设置</h1></div>
+<div class="headline"><h1>设置</h1>@if($account??null)<a class="button outline" href="{{ route('account.password') }}">修改密码</a>@endif</div>
 
 <div class="model-settings-grid">
 <section class="panel settings-panel"><h2>文本模型</h2>
 @if($account??null)
 <div class="model-source-row" data-model-source><strong data-current-source>{{ $account->text_source==='group'?'分组模型':'个人模型' }}</strong><span class="muted" data-effective-model>{{ $effectiveModels['ai.text.model']??'未配置' }}</span>
 @if($groupTextReady)<form method="post" action="{{ route('settings.source') }}">@csrf<input type="hidden" name="kind" value="text"><input type="hidden" name="source" value="{{ $account->text_source==='group'?'personal':'group' }}"><button class="button outline" type="submit">{{ $account->text_source==='group'?'使用个人模型':'使用分组模型' }}</button></form>@endif</div>
+@if(isset($usage['text']))<p class="muted small">今日调用：个人 {{ $usage['text']['personal'] }} · 分组 {{ $usage['text']['group'] }}@if(isset($usage['text']['remaining'])) · 分组剩余 {{ $usage['text']['remaining'] }}@endif</p>@endif
 @if($account->text_source==='group')<details class="personal-model-editor"><summary>配置个人模型</summary>@endif
 @endif
 <form method="post" action="{{ route('settings.save') }}" class="form-stack" data-model-kind="text" data-inline-settings="model">@csrf
@@ -27,6 +28,7 @@
 @if($account??null)
 <div class="model-source-row" data-model-source><strong data-current-source>{{ $account->image_source==='group'?'分组模型':'个人模型' }}</strong><span class="muted" data-effective-model>{{ $effectiveModels['ai.image.model']??'未配置' }}</span>
 @if($groupImageReady)<form method="post" action="{{ route('settings.source') }}">@csrf<input type="hidden" name="kind" value="image"><input type="hidden" name="source" value="{{ $account->image_source==='group'?'personal':'group' }}"><button class="button outline" type="submit">{{ $account->image_source==='group'?'使用个人模型':'使用分组模型' }}</button></form>@endif</div>
+@if(isset($usage['image']))<p class="muted small">今日调用：个人 {{ $usage['image']['personal'] }} · 分组 {{ $usage['image']['group'] }}@if(isset($usage['image']['remaining'])) · 分组剩余 {{ $usage['image']['remaining'] }}@endif</p>@endif
 @if($account->image_source==='group')<details class="personal-model-editor"><summary>配置个人模型</summary>@endif
 @endif
 <form method="post" action="{{ route('settings.save') }}" class="form-stack" data-model-kind="image" data-inline-settings="model">@csrf

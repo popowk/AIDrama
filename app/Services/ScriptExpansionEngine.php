@@ -40,9 +40,10 @@ class ScriptExpansionEngine
             "仅输出合法 JSON 对象，格式 {\"segments\":[{\"sequence\":1,\"script\":\"扩写的画面动作\"}]}；".
             "segments 必须与输入逐项对应，sequence 从 1 连续编号。\n".
             "原始分镜表 JSON：\n".json_encode($rows,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
+        ModelUsage::reserve('text');
         $res=Http::withToken($apiKey)->acceptJson()->asJson()
             ->withoutRedirecting()->withOptions($transport)->connectTimeout(15)->timeout(145)
-            ->retry(2,2000,static function($e):bool {
+            ->retry(ModelUsage::shared('text')?1:2,2000,static function($e):bool {
                 return $e instanceof \Illuminate\Http\Client\ConnectionException ||
                     ($e instanceof \Illuminate\Http\Client\RequestException &&
                      in_array($e->response->status(),[408,429,500,502,503,504],true));

@@ -37,6 +37,8 @@ final class AccountController
             $hash=$account?->password_hash??'$2y$12$eImiTXuWVxfM37uY4JANjQeD2E5vyXRx8eAsBA5rXfXnSWWGdM0Ae';
             $valid=password_verify(hash('sha256',$password),$hash)&&$account&&$account->enabled;
         }
+        if($account&&$account->must_change_password&&
+            (!$account->password_reset_expires_at||\Illuminate\Support\Carbon::parse($account->password_reset_expires_at)->isPast()))$valid=false;
         if(!$valid)return back()->withErrors(['password'=>'账号或密码错误，或账号已停用'])->withInput(['username'=>$name]);
         $request->session()->invalidate();
         $request->session()->regenerateToken();
@@ -44,7 +46,7 @@ final class AccountController
             $request->session()->put('aidrama.account_id',(int)$account->id);
             $request->session()->put('aidrama.session_version',(int)$account->session_version);
         }else $request->session()->put('aidrama.admin',true);
-        return redirect()->route('home');
+        return redirect()->route($account&&$account->must_change_password?'account.password':'home');
     }
 
     public function registerPage(Request $request)
@@ -96,6 +98,42 @@ final class AccountController
         $request->session()->put('aidrama.account_id',$id);
         $request->session()->put('aidrama.session_version',1);
         return redirect()->route('home');
+    }
+
+    public function passwordPage()
+    {
+        $account=AccountContext::account()??abort(403);
+        return view('account-password',compact('account'));
+    }
+
+    public function changePassword(Request $request)
+    {
+        $identity=AccountContext::account()??abort(403);
+        $v=$request->validate([
+            'current_password'=>'required|string|max:1024',
+            'password'=>'required|string|min:10|max:128|confirmed|different:current_password',
+        ]);
+        $version=DB::transaction(static function()use($identity,$v){
+            $account=DB::table('accounts')->where('id',$identity->id)->lockForUpdate()->first()??abort(403);
+            if(!$account->enabled||(int)$account->session_version!==(int)$identity->session_version)
+                abort(403);
+            if($account->must_change_password&&(!$account->password_reset_expires_at||
+                \Illuminate\Support\Carbon::parse($account->password_reset_expires_at)->isPast()))
+                abort(403,'临时密码已过期');
+            if(!password_verify(hash('sha256',$v['current_password']),$account->password_hash))
+                throw ValidationException::withMessages(['current_password'=>'当前密码错误']);
+            $version=(int)$account->session_version+1;
+            DB::table('accounts')->where('id',$account->id)->update([
+                'password_hash'=>password_hash(hash('sha256',$v['password']),PASSWORD_DEFAULT),
+                'must_change_password'=>false,'password_reset_expires_at'=>null,
+                'session_version'=>$version,'updated_at'=>now(),
+            ]);
+            return $version;
+        });
+        $request->session()->invalidate();$request->session()->regenerateToken();
+        $request->session()->put('aidrama.account_id',(int)$identity->id);
+        $request->session()->put('aidrama.session_version',$version);
+        return redirect()->route('home')->with('ok','密码已更新');
     }
 
     public function source(Request $request)

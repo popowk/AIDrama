@@ -87,9 +87,10 @@ class StoryboardEngine
             $prompt.="\n项目已有的资产设定（只引用当前剧本确实需要的资产，不要为了复用而改变原剧本）：\n".
                 json_encode($this->existingAssets,JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE).
                 "\n同一人物和造型沿用已有资产名称、existing_asset_id 及固定外观、声音；不同造型、不同场景、不同型号或无法确定同一身份时 existing_asset_id 必须为 null。镜头 asset_names 仍使用本次 assets 中的名称，不得凭空编造 ID。";
+        ModelUsage::reserve('text');
         $res=Http::withToken($apiKey)->acceptJson()->asJson()
             ->withoutRedirecting()->withOptions($transport)->connectTimeout(15)->timeout(145)
-            ->retry(2,2000,static function($exception): bool {
+            ->retry(ModelUsage::shared('text')?1:2,2000,static function($exception): bool {
                 return $exception instanceof \Illuminate\Http\Client\ConnectionException ||
                     ($exception instanceof \Illuminate\Http\Client\RequestException &&
                      in_array($exception->response->status(),[408,429,500,502,503,504],true));
