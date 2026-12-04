@@ -9,9 +9,7 @@ class RequireAdmin
 {
     public function handle(Request $request, Closure $next): Response
     {
-        if (!$request->session()->get('aidrama.admin',false)) {
-            return redirect()->route('login');
-        }
+        abort_unless($request->attributes->get('aidrama.is_admin',false)===true,403);
         return $next($request);
     }
 }
