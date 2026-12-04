@@ -201,6 +201,7 @@ final class ShotAssetSelection
             'title'=>$shot->title,'visual'=>$shot->visual,
             'dialogue'=>$shot->dialogue??'','action_before'=>$shot->action_before??'',
         ];
+        ModelUsage::reserve('text');
         $response=Http::withToken($secret)->acceptJson()->asJson()
             ->withoutRedirecting()->withOptions($transport)->connectTimeout(12)->timeout(145)
             ->post($base.'/chat/completions',[
