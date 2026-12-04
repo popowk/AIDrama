@@ -10,9 +10,9 @@ use App\Http\Controllers\AccountController;
 use App\Http\Controllers\AccountAdminController;
 
 Route::get('/login',[AccountController::class,'loginPage'])->name('login');
-Route::post('/login',[AccountController::class,'login'])->middleware('throttle:5,1')->name('login.submit');
-Route::get('/register',[AccountController::class,'registerPage'])->middleware('throttle:20,1')->name('register');
-Route::post('/register',[AccountController::class,'register'])->middleware('throttle:5,1')->name('register.submit');
+Route::post('/login',[AccountController::class,'login'])->middleware('throttle:5,1,account-login:')->name('login.submit');
+Route::get('/register',[AccountController::class,'registerPage'])->middleware('throttle:20,1,account-register-page:')->name('register');
+Route::post('/register',[AccountController::class,'register'])->middleware('throttle:5,1,account-register-submit:')->name('register.submit');
 Route::middleware(RequireAccount::class)->group(function() {
     Route::post('/logout',function(Request $request) {
         $request->session()->invalidate();
