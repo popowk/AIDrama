@@ -209,6 +209,55 @@ test "$SCENE_HTTP" = "422"
 php -r '$j=json_decode(file_get_contents($argv[1]),true);if(($j["status"]??"")!=="error"||!str_contains($j["error"]??"","图片")||!str_contains($j["error"]??"","编号"))exit(1);' "$RUNNER_TEMP/scene-generation-error.json"
 echo "Image-generation request diagnostics and route-generated URLs passed"
 
+# Multi-account smoke through the installed HTTP application (real cookies,
+# session rotation and CSRF). No model provider requests are made.
+BASE_URL="http://127.0.0.1:18868"
+USER_COOKIE="$RUNNER_TEMP/account-user.cookies"
+INVITE_COOKIE="$RUNNER_TEMP/account-invited.cookies"
+ADMIN_CSRF="$PROJECT_CSRF"
+curl -fsS -b "$COOKIE" "$BASE_URL/accounts" > "$RUNNER_TEMP/accounts.html"
+grep -q '用户与分组' "$RUNNER_TEMP/accounts.html"
+test "$(curl -sS -o /dev/null -w '%{http_code}' "$BASE_URL/register")" = "403"
+curl -fsS -b "$COOKIE" --data-urlencode "_token=$ADMIN_CSRF" --data-urlencode 'open=1' "$BASE_URL/accounts/registration" > /dev/null
+curl -fsS -c "$USER_COOKIE" "$BASE_URL/register" > "$RUNNER_TEMP/register.html"
+REG_CSRF="$(sed -n 's/.*name="_token" value="\([^"]*\)".*/\1/p' "$RUNNER_TEMP/register.html" | head -1)"
+test -n "$REG_CSRF"
+curl -fsS -b "$USER_COOKIE" -c "$USER_COOKIE" --data-urlencode "_token=$REG_CSRF" --data-urlencode 'username=ci-public-user' --data-urlencode 'password=TestPublic123!' --data-urlencode 'password_confirmation=TestPublic123!' "$BASE_URL/register" > /dev/null
+curl -fsS -b "$USER_COOKIE" "$BASE_URL/" > "$RUNNER_TEMP/user-dashboard.html"
+grep -q 'ci-public-user' "$RUNNER_TEMP/user-dashboard.html"
+if grep -q 'AI 口播创作测试' "$RUNNER_TEMP/user-dashboard.html"; then echo 'Cross-account project leak' >&2; exit 1; fi
+test "$(curl -sS -b "$USER_COOKIE" -o /dev/null -w '%{http_code}' "$PROJECT_URL")" = "404"
+test "$(curl -sS -b "$USER_COOKIE" -o /dev/null -w '%{http_code}' "$BASE_URL/projects/$PROJECT_ID/assets/$ASSET_ID/download")" = "404"
+test "$(curl -sS -b "$USER_COOKIE" -o /dev/null -w '%{http_code}' "$BASE_URL/updates")" = "403"
+test "$(curl -sS -b "$USER_COOKIE" -o /dev/null -w '%{http_code}' "$BASE_URL/accounts")" = "403"
+USER_CSRF="$(sed -n 's/.*name="csrf-token" content="\([^"]*\)".*/\1/p' "$RUNNER_TEMP/user-dashboard.html" | head -1)"
+curl -fsS -b "$USER_COOKIE" -D "$RUNNER_TEMP/user-project.headers" --data-urlencode "_token=$USER_CSRF" --data-urlencode 'name=用户独立项目' --data-urlencode 'script=独立测试剧本' --data-urlencode 'style=测试风格' --data-urlencode 'shot_limit=15' "$BASE_URL/projects" >/dev/null
+USER_PROJECT="$(sed -n 's/^[Ll]ocation: \(.*\/projects\/[0-9]*\).*/\1/p' "$RUNNER_TEMP/user-project.headers" | head -1 | tr -d '\r')"
+test -n "$USER_PROJECT"
+curl -fsS -b "$USER_COOKIE" "$USER_PROJECT" >/dev/null
+test "$(curl -sS -b "$COOKIE" -o /dev/null -w '%{http_code}' "$USER_PROJECT")" = "404"
+curl -fsS -b "$COOKIE" --data-urlencode "_token=$ADMIN_CSRF" --data-urlencode 'open=0' "$BASE_URL/accounts/registration" >/dev/null
+curl -fsS -b "$COOKIE" --data-urlencode "_token=$ADMIN_CSRF" --data-urlencode 'name=CI Invite Group' "$BASE_URL/accounts/groups" >/dev/null
+GROUP_ID="$(php -r '$p=new PDO("mysql:host=127.0.0.1;dbname=aidrama_install_e2e","root","aidrama-ci-only");echo $p->query("SELECT id FROM account_groups WHERE name=\"CI Invite Group\"")->fetchColumn();')"
+test -n "$GROUP_ID"
+curl -fsS -b "$COOKIE" --data-urlencode "_token=$ADMIN_CSRF" --data-urlencode 'kind=text' --data-urlencode 'api_base=https://api.openai.com/v1' --data-urlencode 'api_key=ci-invite-group-secret' --data-urlencode 'model=ci-group-text' "$BASE_URL/accounts/groups/$GROUP_ID/model" >/dev/null
+curl -fsS -b "$COOKIE" -c "$COOKIE" --data-urlencode "_token=$ADMIN_CSRF" "$BASE_URL/accounts/groups/$GROUP_ID/invite" >/dev/null
+curl -fsS -b "$COOKIE" "$BASE_URL/accounts" > "$RUNNER_TEMP/group-invite.html"
+INVITE_URL="$(sed -n 's/.*id="new-invite" readonly value="\([^"]*\)".*/\1/p' "$RUNNER_TEMP/group-invite.html" | head -1)"
+test -n "$INVITE_URL"
+INVITE_TOKEN="${INVITE_URL##*invite=}"
+curl -fsS -c "$INVITE_COOKIE" "$INVITE_URL" > "$RUNNER_TEMP/invite-register.html"
+INVITE_CSRF="$(sed -n 's/.*name="_token" value="\([^"]*\)".*/\1/p' "$RUNNER_TEMP/invite-register.html" | head -1)"
+test -n "$INVITE_CSRF"
+curl -fsS -b "$INVITE_COOKIE" -c "$INVITE_COOKIE" --data-urlencode "_token=$INVITE_CSRF" --data-urlencode "invite=$INVITE_TOKEN" --data-urlencode 'username=ci-invited-user' --data-urlencode 'password=TestInvited123!' --data-urlencode 'password_confirmation=TestInvited123!' "$BASE_URL/register" >/dev/null
+curl -fsS -b "$INVITE_COOKIE" "$BASE_URL/settings" > "$RUNNER_TEMP/invited-settings.html"
+grep -q 'ci-group-text' "$RUNNER_TEMP/invited-settings.html"
+if grep -q 'ci-invite-group-secret' "$RUNNER_TEMP/invited-settings.html"; then echo 'Group key leaked' >&2; exit 1; fi
+test "$(curl -sS -o /dev/null -w '%{http_code}' "$INVITE_URL")" = "404"
+test "$(curl -sS -b "$INVITE_COOKIE" -o /dev/null -w '%{http_code}' "$USER_PROJECT")" = "404"
+echo "Installed HTTP multi-account registration, invitations, model source and project isolation passed"
+
+
 
 
 curl -fsS -b "$COOKIE" http://127.0.0.1:18868/updates/status > "$RUNNER_TEMP/update-state.json"
