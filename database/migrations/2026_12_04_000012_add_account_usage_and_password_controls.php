@@ -12,6 +12,9 @@ return new class extends Migration {
         if(!Schema::hasColumn('accounts','must_change_password'))Schema::table('accounts',function(Blueprint $t){
             $t->boolean('must_change_password')->default(false);
         });
+        if(!Schema::hasColumn('accounts','password_reset_expires_at'))Schema::table('accounts',function(Blueprint $t){
+            $t->timestamp('password_reset_expires_at')->nullable();
+        });
         if(!Schema::hasTable('model_usage'))Schema::create('model_usage',function(Blueprint $t){
             $t->bigIncrements('id');
             $t->unsignedBigInteger('account_id');$t->unsignedBigInteger('group_id')->nullable();
