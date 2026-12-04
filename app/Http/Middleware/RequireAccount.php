@@ -12,6 +12,7 @@ final class RequireAccount
     {
         $request->attributes->set('aidrama.is_admin',false);
         $request->attributes->remove('aidrama.account');
+        $request->attributes->remove('aidrama.effective_models');
         $id=$request->session()->get('aidrama.account_id');
         if($id!==null){
             $account=DB::table('accounts')->where('id',$id)->first();
@@ -20,6 +21,7 @@ final class RequireAccount
                 $request->session()->regenerateToken();
                 return $request->expectsJson()?response()->json(['message'=>'请重新登录'],401):redirect()->route('login');
             }
+            unset($account->password_hash);
             $request->attributes->set('aidrama.account',$account);
         }elseif($request->session()->get('aidrama.admin',false)===true){
             $request->attributes->set('aidrama.is_admin',true);
