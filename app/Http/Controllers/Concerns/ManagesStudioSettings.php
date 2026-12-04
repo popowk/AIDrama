@@ -124,6 +124,7 @@ trait ManagesStudioSettings
         if($request->expectsJson())return response()->json([
             'ok'=>true,'message'=>$message,'kind'=>$type,
             'key_updated'=>filled($v['api_key']??null),
+            'source'=>$account?'personal':null,'model'=>$v['model'],
         ]);
         return back()->with('ok',$message);
     }
