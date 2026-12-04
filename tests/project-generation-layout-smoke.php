@@ -6,11 +6,11 @@ declare(strict_types=1);
 $view=(string)file_get_contents(dirname(__DIR__).'/resources/views/project.blade.php');
 $markers=[
     'segments' => 'id="script-segments"',
-    'save_segments' => '保存全部分段剧本并同步完整剧本',
+    'save_segments' => '保存并合并剧本',
     'final_actions' => 'class="post-script-generation"',
     'regenerate' => 'id="generate-shots-btn"',
     'generation_state' => 'id="generation-state"',
-    'stats' => '<h2>02 / 统计概览</h2>',
+    'stats' => '<h2>项目概览</h2>',
 ];
 $positions=[];
 foreach($markers as $key=>$marker){
