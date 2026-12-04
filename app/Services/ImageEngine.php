@@ -10,9 +10,7 @@ class ImageEngine
 {
     public static function referenceSupported():bool
     {
-        $settings=DB::table('settings')->whereIn('key',[
-            'ai.image.delivery','ai.image.api_base','ai.image.model',
-        ])->pluck('value','key');
+        $settings=ScopedSettings::models();
         return ($settings['ai.image.delivery']??'')==='openai_sync' &&
             rtrim(trim((string)($settings['ai.image.api_base']??'')),'/')==='https://api.openai.com/v1' &&
             in_array(trim((string)($settings['ai.image.model']??'')),[
@@ -58,9 +56,7 @@ class ImageEngine
     {
         if($asset->source_kind==='upload')
             throw new RuntimeException('Logo、品牌产品和真实型号必须上传原始素材，不能由 AI 重新生成。');
-        $settings=DB::table('settings')->whereIn('key',[
-            'ai.image.api_key','ai.image.api_base','ai.image.model',
-        ])->pluck('value','key');
+        $settings=ScopedSettings::models();
         $encrypted=(string)($settings['ai.image.api_key']??'');
         $model=trim((string)($settings['ai.image.model']??''));
         $base=rtrim((string)($settings['ai.image.api_base']??''),'/');
