@@ -79,11 +79,12 @@ legacy.media.change(true);
 assert.equal(legacy.attrs['data-theme'],'dark');
 assert.equal(setup({noMedia:true}).attrs['data-theme'],'dark');
 
-for(const page of ['layout','login']){
+for(const page of ['layout','login','register']){
     const html=read('resources/views/'+page+'.blade.php');
     assert.ok(html.includes("@include('theme-head')"));
     assert.ok(html.indexOf("@include('theme-head')")<html.indexOf('rel="stylesheet"'),'theme is set before CSS');
     assert.ok(html.includes("@include('theme-control')"));
+    assert.ok(!/@\w+@include\('theme-control'\)/.test(html),'Blade theme include must not be joined to a preceding directive');
 }
 for(const value of ['system','light','dark'])assert.ok(control.includes('value="'+value+'"'));
 assert.ok(control.includes('aria-label="界面主题"'));
