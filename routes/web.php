@@ -45,6 +45,9 @@ Route::middleware(RequireAccount::class)->group(function() {
     Route::get('/projects/{id}/backup',[StudioController::class,'backup'])->middleware('throttle:3,1,project.backup:')->whereNumber('id')->name('project.backup');
     Route::get('/projects/{id}/export',[StudioController::class,'export'])->whereNumber('id')->name('project.export');
     Route::middleware(RequireAdmin::class)->group(function(){
+        Route::get('/admin',[AccountAdminController::class,'index'])->name('admin.index');
+        Route::get('/admin/groups',[AccountAdminController::class,'groups'])->name('admin.groups');
+        Route::get('/admin/system',[UpdateController::class,'index'])->name('admin.system');
         Route::get('/updates',[UpdateController::class,'index'])->name('updates.index');
         Route::get('/updates/check',[UpdateController::class,'check'])->middleware('throttle:12,1,updates.check:')->name('updates.check');
         Route::get('/updates/libraries/check',[UpdateController::class,'checkLibraries'])
