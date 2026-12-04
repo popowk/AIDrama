@@ -41,7 +41,7 @@ class StoryboardEngine
     }
     private function setting(string $key): ?string
     {
-        return DB::table('settings')->where('key',$key)->value('value');
+        return ScopedSettings::model($key);
     }
 
     public function generate(string $script, string $style, int $limit): array
