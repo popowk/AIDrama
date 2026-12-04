@@ -77,22 +77,13 @@ function activeTag(string $root):string{
  msg('已修复旧版本指针，切换至现存完整版本：'.$value);
  return $value;
 }
-function pruneOldVersions(string $root,string $active,string $previous):void{
- $parent=realpath($root.'/releases');
- if(!$parent)return;
- foreach(glob($root.'/releases/v*',GLOB_ONLYDIR)?:[] as $entry){
-  $tag=basename($entry);
-  if($tag===$active||$tag===$previous||!validVersion($root,$tag))continue;
-  $files=new RecursiveIteratorIterator(
-   new RecursiveDirectoryIterator($entry,FilesystemIterator::SKIP_DOTS),
-   RecursiveIteratorIterator::CHILD_FIRST
-  );
-  foreach($files as $file){
-   if($file->isDir()&&!$file->isLink())@rmdir($file->getPathname());
-   else @unlink($file->getPathname());
-  }
-  @rmdir($entry);
- }
+function pruneOldVersions(string $root,string $active,?string $previous=null):void{
+ $service=$root.'/releases/'.$active.'/app/Services/ReleaseCleanup.php';
+ if(!validVersion($root,$active)||!is_file($service)||is_link($service))return;
+ require_once $service;
+ $result=\App\Services\ReleaseCleanup::run($root,$active,$previous);
+ msg('清理旧版本 '.$result['releases'].' 个、临时文件 '.$result['temporary'].' 项');
+ if($result['failed'])msg('部分旧目录不可写，已保留');
 }
 function switchVersion(string $root,string $tag):void{
  if(!preg_match('~^v\d+\.\d+\.\d+$~D',$tag)||!is_dir($root.'/releases/'.$tag))stop('目标版本无效');
@@ -108,6 +99,9 @@ try{
  $root=preg_match('~^(.*)/releases/v\d+\.\d+\.\d+$~',$parent,$m)?$m[1]:$parent;
  if(!str_starts_with($root,'/')||$root==='/')stop('部署目录异常');
  mkdirSafe($root.'/releases');mkdirSafe($root.'/tmp');
+ // Same lock ordering as the web updater, including the legacy CLI lock.
+ $processLock=fopen($root.'/shared/update-process.lock','c');
+ if(!$processLock||!flock($processLock,LOCK_EX|LOCK_NB))stop('已有另一个更新任务');
  $lock=fopen($root.'/update.lock','c');
  if(!$lock||!flock($lock,LOCK_EX|LOCK_NB))stop('已有另一个更新任务');
  if(!is_file($root.'/shared/install.lock'))stop('请先用完整 AIDrama.zip 的网页安装向导完成初始化');
@@ -124,7 +118,7 @@ try{
  $tag=(string)($json['tag_name']??'');if(!preg_match('~^v\d+\.\d+\.\d+$~',$tag))stop('版本标签必须为 vX.Y.Z');
  $now=activeTag($root);
  msg('当前：'.($now?:'未安装').'，最新：'.$tag);
- if($now===$tag){msg('无需更新');exit;}
+ if($now===$tag){if($mode==='apply')pruneOldVersions($root,$now);msg('无需更新');exit;}
  if($now&&version_compare(substr($tag,1),substr($now,1),'<='))
   stop('最新版本不高于当前版本，拒绝降级');
  $assets=[];foreach(($json['assets']??[]) as $a)$assets[$a['name']??'']=$a['browser_download_url']??'';
