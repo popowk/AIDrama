@@ -51,6 +51,8 @@ final class ModelEndpoint
 
     public static function options(array $endpoint):array
     {
+        if(!extension_loaded('curl')||!function_exists('curl_init')||!function_exists('curl_version')||!defined('CURLOPT_RESOLVE'))
+            throw new RuntimeException('当前 PHP 运行环境缺少可用的 cURL 扩展，请检查网站 PHP-FPM 配置');
         // Literal addresses need no DNS lookup. For names, reject any
         // non-public answer and pin the validated resolution for the request.
         if($endpoint['ip']!==null)return ['verify'=>true,'proxy'=>'','curl'=>[CURLOPT_PROXY=>'']];
