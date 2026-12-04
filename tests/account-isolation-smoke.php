@@ -174,6 +174,93 @@ try{
         checkAccounts((int)DB::table('projects')->where('id',$result['id'])->value('account_id')===$public,'restored project owned by importing account');
         return response('ok');
     });
+    // Separate group and member daily caps. Personal calls remain independent.
+    DB::table('account_groups')->where('id',$group)->update([
+        'text_daily_limit'=>2,'member_text_daily_limit'=>1,'image_daily_limit'=>1,'member_image_daily_limit'=>1,
+    ]);
+    DB::table('accounts')->where('id',$public)->update(['group_id'=>$group,'text_source'=>'group']);
+    DB::table('accounts')->where('id',$member)->update(['image_source'=>'group']);
+    foreach(['api_base'=>'https://api.openai.com/v1','api_key'=>Crypt::encryptString('group-image-key'),
+        'model'=>'gpt-image-1','delivery'=>'chatgpt2api_tasks'] as $key=>$value)
+        DB::table('group_model_settings')->insert([
+            'group_id'=>$group,'key'=>'ai.image.'.$key,'value'=>$value,'created_at'=>now(),'updated_at'=>now(),
+        ]);
+    $reserve=static function($account,$kind,$task=null){
+        $r=accountRequest('/','GET',[],sessionFor($account));
+        return invokeAccount($r,static function()use($kind,$task){
+            \App\Services\ModelUsage::reserve($kind,$task);
+            return response('ok');
+        });
+    };
+    $reserve($member,'text');
+    $blocked=false;
+    try{$reserve($member,'text');}catch(\App\Services\ModelQuotaExceeded $e){$blocked=str_contains($e->getMessage(),'个人');}
+    checkAccounts($blocked,'member shared text daily cap enforced');
+    $reserve($public,'text');
+    $blocked=false;
+    try{$reserve($public,'text');}catch(\App\Services\ModelQuotaExceeded $e){$blocked=str_contains($e->getMessage(),'分组今日');}
+    checkAccounts($blocked,'group shared text daily cap enforced');
+    $r=accountRequest('/','GET',[],sessionFor($member));
+    invokeAccount($r,static function(){
+        Http::swap(new \Illuminate\Http\Client\Factory());
+        Http::fake();
+        $blocked=false;
+        try{(new \App\Services\StoryboardEngine())->generate('测试剧本','测试风格',15);}
+        catch(\App\Services\ModelQuotaExceeded $e){$blocked=true;}
+        checkAccounts($blocked,'actual text provider path is blocked by exhausted quota');
+        Http::assertNothingSent();
+        return response('ok');
+    });
+    // Idempotent provider POST can be retried using the exact task ID even
+    // after daily budget is exhausted; a new ID is denied before network I/O.
+    $task='aidrama-'.bin2hex(random_bytes(16));
+    $r=accountRequest('/','GET',[],sessionFor($member));
+    invokeAccount($r,static function()use($task,$shared){
+        $project=DB::table('projects')->where('id',$shared)->first();
+        $asset=(object)['id'=>1,'project_id'=>$shared,'type'=>'scene','name'=>'测试场景','description'=>'测试画面',
+            'source_kind'=>'generate','frame_ratio'=>'landscape','prompt_override'=>false];
+        Http::swap(new \Illuminate\Http\Client\Factory());
+        Http::fake(fn()=>Http::response(['id'=>$task,'status'=>'queued'],200));
+        $engine=new \App\Services\ChatgptImageTasks();
+        $engine->submit($task,$project,$asset);
+        $engine->submit($task,$project,$asset);
+        $blocked=false;
+        try{$engine->submit('aidrama-'.bin2hex(random_bytes(16)),$project,$asset);}
+        catch(\App\Services\ModelQuotaExceeded $e){$blocked=true;}
+        checkAccounts($blocked,'new async image task rejected at limit');
+        Http::assertSentCount(2);
+        checkAccounts(DB::table('model_usage')->where('operation_key',$task)->count()===1,'same async task counted only once');
+        checkAccounts(\App\Services\ModelUsage::ownSummary()['image']['remaining']===0,'remaining group quota reported');
+        return response('ok');
+    });
+    DB::table('accounts')->where('id',$public)->update(['text_source'=>'personal']);
+    $reserve($public,'text');
+    checkAccounts(DB::table('model_usage')->where('account_id',$public)->whereNull('group_id')->count()===1,
+        'personal model usage does not consume group quota');
+    checkAccounts(DB::table('model_usage')->where('group_id',$group)->where('kind','text')->count()===2,
+        'group usage excludes personal requests');
+    // A password reset invalidates every old session and blocks model calls
+    // and project access until the account chooses a new password.
+    $r=accountRequest('/accounts/'.$member.'/reset-password','POST',[],['aidrama.admin'=>true]);
+    $reset=invokeAccount($r,static fn($r)=>(new RequireAdmin())->handle($r,
+        static fn()=>(new \App\Http\Controllers\AccountAdminController())->resetPassword($member)));
+    $temporary=$reset->getSession()->get('temporary_password')['password'];
+    checkAccounts(is_string($temporary)&&strlen($temporary)===32,'temporary password generated securely');
+    $account=DB::table('accounts')->where('id',$member)->first();
+    checkAccounts($account->must_change_password&&(int)$account->session_version===2&&
+        password_verify(hash('sha256',$temporary),$account->password_hash),'password reset stores only hash and rotates session version');
+    expectHttp(401,fn()=>invokeAccount(accountRequest('/','GET',[],sessionFor($member)),fn()=>response('unexpected')));
+    expectHttp(403,fn()=>invokeAccount(accountRequest('/projects/'.$shared,'GET',[],sessionFor($member,2)),fn()=>response('unexpected')));
+    $r=accountRequest('/account/password','POST',[
+        'current_password'=>$temporary,'password'=>'New-password-456!','password_confirmation'=>'New-password-456!',
+    ],sessionFor($member,2));
+    invokeAccount($r,static fn($r)=>(new AccountController())->changePassword($r));
+    $account=DB::table('accounts')->where('id',$member)->first();
+    checkAccounts(!$account->must_change_password&&$account->password_reset_expires_at===null&&(int)$account->session_version===3&&
+        password_verify(hash('sha256','New-password-456!'),$account->password_hash),'change password removes temporary state and invalidates reset credential');
+    expectHttp(401,fn()=>invokeAccount(accountRequest('/','GET',[],sessionFor($member,2)),fn()=>response('unexpected')));
+    $r=accountRequest('/projects/'.$shared,'GET',[],sessionFor($member,3));
+    invokeAccount($r,static fn()=>response('ok'));
     DB::table('accounts')->where('id',$public)->update(['enabled'=>false,'session_version'=>2]);
     expectHttp(401,fn()=>invokeAccount(accountRequest('/','GET',[],sessionFor($public)),fn()=>response('unexpected')));
     echo "Account registration, one-use invitations, project privacy, scoped secrets, admin controls and restore ownership passed\n";
@@ -181,7 +268,10 @@ try{
     app()->instance('request',$original);
     foreach($projects as $id)DB::table('projects')->where('id',$id)->delete();
     if($zip&&is_file($zip))unlink($zip);
-    if($ids)DB::table('accounts')->whereIn('id',$ids)->delete();
+    if($ids){
+        DB::table('model_usage')->whereIn('account_id',$ids)->delete();
+        DB::table('accounts')->whereIn('id',$ids)->delete();
+    }
     if($group)DB::table('account_groups')->where('id',$group)->delete();
     DB::table('settings')->whereIn('key',$keys)->delete();
     foreach($previous as $entry)DB::table('settings')->insert((array)$entry);
