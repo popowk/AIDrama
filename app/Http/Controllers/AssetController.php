@@ -17,7 +17,7 @@ class AssetController
 {
     private function find(int $projectId,int $assetId):array
     {
-        $project=DB::table('projects')->where('id',$projectId)->first();
+        $project=\App\Services\AccountContext::projects()->where('id',$projectId)->first();
         $asset=DB::table('assets')->where('id',$assetId)->where('project_id',$projectId)->first();
         if(!$project||!$asset)abort(404);
         return [$project,$asset];
@@ -145,7 +145,7 @@ class AssetController
         DB::table('assets')->where('id',$asset)->where('project_id',$id)->update([
             'file_path'=>$stored,'source_kind'=>'upload',
             'image_status'=>'uploaded','image_started_at'=>null,'image_error'=>null,
-            'image_task_id'=>null,'image_remote_status'=>null,'image_poll_after'=>null,
+            'image_task_id'=>null,'image_remote_status'=>null,'image_config_fingerprint'=>null,'image_poll_after'=>null,
             'image_resume_attempted'=>false,'updated_at'=>now(),
         ]);
         return $this->saveReply('已保存客户上传的真实参考素材：'.$record->name,
@@ -217,7 +217,7 @@ class AssetController
         }
 
         // Reconcile an outstanding task before choosing the protocol for a new job.
-        $mode=DB::table('settings')->where('key','ai.image.delivery')->value('value');
+        $mode=\App\Services\ScopedSettings::model('ai.image.delivery');
         // The user-selected chatgpt2api 3.x task protocol is the default;
         // generic OpenAI-compatible image APIs can opt into legacy sync mode.
         if($mode==='openai_sync')return $this->generateSync($id,$asset,$project,$record,$engine,$reference);
@@ -246,6 +246,7 @@ class AssetController
         }
         $claimed=$query->update([
             'image_task_id'=>$taskId,'image_status'=>'generating',
+            'image_config_fingerprint'=>\App\Services\AccountContext::id()===null?null:\App\Services\ScopedSettings::imageFingerprint(),
             'image_started_at'=>now(),'image_poll_after'=>now()->addSeconds(25),
             'image_remote_status'=>'submitting','image_resume_attempted'=>false,
             'image_error'=>null,'updated_at'=>now(),
@@ -369,6 +370,13 @@ class AssetController
         }
 
         $taskId=(string)$record->image_task_id;
+        // Never query or resubmit a prior task using a changed provider/key.
+        if(\App\Services\AccountContext::id()!==null&&
+            !hash_equals((string)$record->image_config_fingerprint,\App\Services\ScopedSettings::imageFingerprint())){
+            DB::table('assets')->where('id',$asset)->where('project_id',$id)->where('image_task_id',$taskId)
+                ->where('image_status','generating')->update(['image_status'=>'error','image_error'=>'图片任务的模型配置已改变，请恢复原配置后重新查询；未重新提交任务。','updated_at'=>now()]);
+            return $this->imageState(DB::table('assets')->where('id',$asset)->first());
+        }
         // A provider check plus image download can exceed the old six-second claim.
         $lease=now()->addSeconds(65);
         $claimed=DB::table('assets')->where('id',$asset)->where('project_id',$id)
@@ -438,7 +446,7 @@ class AssetController
                         DB::table('assets')->where('id',$asset)->where('image_task_id',$taskId)
                             ->where('image_status','generating')->update([
                                 'image_status'=>'error','image_remote_status'=>'failed',
-                                'image_error'=>mb_substr((string)($remote['public_error']??'上游图片任务失败'),0,230),
+                                'image_error'=>\App\Services\AccountContext::id()!==null?'上游图片任务失败，请检查模型配置或联系管理员':mb_substr((string)($remote['public_error']??'上游图片任务失败'),0,230),
                                 'image_started_at'=>null,'updated_at'=>now(),
                             ]);
                     }else{

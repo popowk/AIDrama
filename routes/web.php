@@ -5,26 +5,15 @@ use App\Http\Controllers\StudioController;
 use App\Http\Controllers\UpdateController;
 use App\Http\Controllers\AssetController;
 use App\Http\Middleware\RequireAdmin;
+use App\Http\Middleware\RequireAccount;
+use App\Http\Controllers\AccountController;
+use App\Http\Controllers\AccountAdminController;
 
-Route::get('/login',function() {
-    return view('login',['configured'=>is_file(storage_path('app/private/admin.hash'))]);
-})->name('login');
-Route::post('/login',function(Request $request) {
-    $request->validate(['password'=>'required|string']);
-    $hash=@file_get_contents(storage_path('app/private/admin.hash'));
-    $stored=is_string($hash)?trim($hash):'';
-    $candidate=(string)$request->input('password');
-    $valid=str_starts_with($stored,'sha256$')
-        ? password_verify(hash('sha256',$candidate),substr($stored,7))
-        : ($stored!=='' && password_verify($candidate,$stored));
-    if (!$valid) {
-        return back()->withErrors(['password'=>'密码错误，或尚未通过命令行设置管理员密码']);
-    }
-    $request->session()->regenerate();
-    $request->session()->put('aidrama.admin',true);
-    return redirect()->route('home');
-})->middleware('throttle:5,1')->name('login.submit');
-Route::middleware(RequireAdmin::class)->group(function() {
+Route::get('/login',[AccountController::class,'loginPage'])->name('login');
+Route::post('/login',[AccountController::class,'login'])->middleware('throttle:5,1')->name('login.submit');
+Route::get('/register',[AccountController::class,'registerPage'])->middleware('throttle:20,1')->name('register');
+Route::post('/register',[AccountController::class,'register'])->middleware('throttle:5,1')->name('register.submit');
+Route::middleware(RequireAccount::class)->group(function() {
     Route::post('/logout',function(Request $request) {
         $request->session()->invalidate();
         $request->session()->regenerateToken();
@@ -55,14 +44,25 @@ Route::middleware(RequireAdmin::class)->group(function() {
         ->middleware('throttle:8,1')->whereNumber('id')->whereNumber('shot')->name('shot.materials');
     Route::get('/projects/{id}/backup',[StudioController::class,'backup'])->middleware('throttle:3,1')->whereNumber('id')->name('project.backup');
     Route::get('/projects/{id}/export',[StudioController::class,'export'])->whereNumber('id')->name('project.export');
-    Route::get('/updates',[UpdateController::class,'index'])->name('updates.index');
-    Route::get('/updates/check',[UpdateController::class,'check'])->middleware('throttle:12,1')->name('updates.check');
-    Route::get('/updates/libraries/check',[UpdateController::class,'checkLibraries'])
-        ->middleware('throttle:12,1')->name('updates.libraries.check');
-    Route::post('/updates/libraries/apply',[UpdateController::class,'applyLibrary'])
-        ->middleware('throttle:8,1')->name('updates.libraries.apply');
-    Route::get('/updates/status',[UpdateController::class,'status'])->name('updates.status');
-    Route::post('/updates/apply',[UpdateController::class,'apply'])->middleware('throttle:3,1')->name('updates.apply');
+    Route::middleware(RequireAdmin::class)->group(function(){
+        Route::get('/updates',[UpdateController::class,'index'])->name('updates.index');
+        Route::get('/updates/check',[UpdateController::class,'check'])->middleware('throttle:12,1')->name('updates.check');
+        Route::get('/updates/libraries/check',[UpdateController::class,'checkLibraries'])
+            ->middleware('throttle:12,1')->name('updates.libraries.check');
+        Route::post('/updates/libraries/apply',[UpdateController::class,'applyLibrary'])
+            ->middleware('throttle:8,1')->name('updates.libraries.apply');
+        Route::get('/updates/status',[UpdateController::class,'status'])->name('updates.status');
+        Route::post('/updates/apply',[UpdateController::class,'apply'])->middleware('throttle:3,1')->name('updates.apply');
+        Route::get('/accounts',[AccountAdminController::class,'index'])->name('accounts.index');
+        Route::post('/accounts/registration',[AccountAdminController::class,'registration'])->name('accounts.registration');
+        Route::post('/accounts/groups',[AccountAdminController::class,'createGroup'])->name('accounts.groups.create');
+        Route::post('/accounts/groups/{group}',[AccountAdminController::class,'renameGroup'])->whereNumber('group')->name('accounts.groups.rename');
+        Route::post('/accounts/groups/{group}/model',[AccountAdminController::class,'model'])->whereNumber('group')->name('accounts.groups.model');
+        Route::post('/accounts/groups/{group}/invite',[AccountAdminController::class,'invite'])->middleware('throttle:10,1')->whereNumber('group')->name('accounts.groups.invite');
+        Route::post('/accounts/invites/{invite}/revoke',[AccountAdminController::class,'revoke'])->whereNumber('invite')->name('accounts.invites.revoke');
+        Route::post('/accounts/{account}',[AccountAdminController::class,'account'])->whereNumber('account')->name('accounts.save');
+    });
+    Route::post('/settings/source',[AccountController::class,'source'])->name('settings.source');
     Route::get('/settings',[StudioController::class,'settings'])->name('settings');
     Route::post('/settings/models/detect',[StudioController::class,'detectModels'])
         ->middleware('throttle:12,1')->name('settings.models.detect');

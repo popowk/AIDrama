@@ -1,0 +1,128 @@
+<?php
+namespace App\Http\Controllers;
+
+use App\Services\ModelEndpoint;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+use RuntimeException;
+
+final class AccountAdminController
+{
+    public function index()
+    {
+        $groups=DB::table('account_groups')->orderBy('name')->get();
+        $profiles=DB::table('group_model_settings')->get()->groupBy('group_id')->map(
+            static fn($rows)=>$rows->pluck('value','key')->all());
+        // Render only non-secret configuration and whether a key exists.
+        $groups->each(static function($g)use($profiles){
+            $row=$profiles[$g->id]??[];
+            $g->models=[];
+            foreach(['text','image'] as $kind){
+                $prefix='ai.'.$kind.'.';
+                $g->models[$kind]=['base'=>$row[$prefix.'api_base']??'','model'=>$row[$prefix.'model']??'',
+                    'has_key'=>!empty($row[$prefix.'api_key']),'delivery'=>$row[$prefix.'delivery']??'chatgpt2api_tasks'];
+            }
+        });
+        $accounts=DB::table('accounts')->leftJoin('account_groups','accounts.group_id','=','account_groups.id')
+            ->select('accounts.id','accounts.username','accounts.group_id','accounts.enabled','accounts.created_at',
+                'accounts.text_source','accounts.image_source','account_groups.name as group_name')
+            ->orderByDesc('accounts.id')->paginate(50);
+        $invites=DB::table('account_invites')->join('account_groups','account_invites.group_id','=','account_groups.id')
+            ->select('account_invites.id','account_invites.expires_at','account_invites.used_at','account_invites.revoked_at','account_groups.name as group_name')
+            ->orderByDesc('account_invites.id')->limit(50)->get();
+        $registrationOpen=DB::table('settings')->where('key','accounts.registration_open')->value('value')==='1';
+        return view('accounts',compact('groups','accounts','invites','registrationOpen'));
+    }
+
+    public function registration(Request $request)
+    {
+        $v=$request->validate(['open'=>'required|boolean']);
+        DB::table('settings')->updateOrInsert(['key'=>'accounts.registration_open'],
+            ['value'=>$v['open']?'1':'0','updated_at'=>now()]);
+        return back()->with('ok','注册设置已保存');
+    }
+
+    public function createGroup(Request $request)
+    {
+        $v=$request->validate(['name'=>'required|string|max:100|unique:account_groups,name']);
+        DB::table('account_groups')->insert(['name'=>$v['name'],'created_at'=>now(),'updated_at'=>now()]);
+        return back()->with('ok','分组已建立');
+    }
+
+    public function renameGroup(Request $request,int $group)
+    {
+        abort_unless(DB::table('account_groups')->where('id',$group)->exists(),404);
+        $v=$request->validate(['name'=>['required','string','max:100',Rule::unique('account_groups','name')->ignore($group)]]);
+        DB::table('account_groups')->where('id',$group)->update(['name'=>$v['name'],'updated_at'=>now()]);
+        return back()->with('ok','分组已保存');
+    }
+
+    public function model(Request $request,int $group)
+    {
+        abort_unless(DB::table('account_groups')->where('id',$group)->exists(),404);
+        $v=$request->validate([
+            'kind'=>['required',Rule::in(['text','image'])],
+            'api_base'=>'required|url|starts_with:https://|max:250','model'=>'required|string|max:191',
+            'api_key'=>'nullable|string|max:2000',
+            'delivery'=>['nullable',Rule::in(['chatgpt2api_tasks','openai_sync'])],
+        ]);
+        try{$base=ModelEndpoint::parse($v['api_base'])['base'];}
+        catch(RuntimeException $e){throw ValidationException::withMessages(['api_base'=>$e->getMessage()]);}
+        DB::transaction(static function()use($group,$v,$base){
+            DB::table('account_groups')->where('id',$group)->lockForUpdate()->first()??abort(404);
+            $prefix='ai.'.$v['kind'].'.';
+            $old=DB::table('group_model_settings')->where('group_id',$group)->pluck('value','key');
+            if(!filled($v['api_key']??null)&&
+                (empty($old[$prefix.'api_key'])||$base!==($old[$prefix.'api_base']??null)))
+                throw ValidationException::withMessages(['api_key'=>'请为此接口填写 API Key']);
+            $values=['api_base'=>$base,'model'=>$v['model']];
+            if($v['kind']==='image')$values['delivery']=$v['delivery']??'chatgpt2api_tasks';
+            if(filled($v['api_key']??null))$values['api_key']=Crypt::encryptString($v['api_key']);
+            foreach($values as $key=>$value)
+                DB::table('group_model_settings')->upsert([[
+                    'group_id'=>$group,'key'=>$prefix.$key,'value'=>$value,'created_at'=>now(),'updated_at'=>now(),
+                ]],['group_id','key'],['value','updated_at']);
+        });
+        return back()->with('ok','分组模型已保存');
+    }
+
+    public function invite(int $group)
+    {
+        abort_unless(DB::table('account_groups')->where('id',$group)->exists(),404);
+        $token=bin2hex(random_bytes(32));
+        DB::table('account_invites')->insert([
+            'token_hash'=>hash('sha256',$token),'group_id'=>$group,'expires_at'=>now()->addDays(7),
+            'created_at'=>now(),'updated_at'=>now(),
+        ]);
+        return back()->with('invite_url',route('register',['invite'=>$token]));
+    }
+
+    public function revoke(int $invite)
+    {
+        DB::table('account_invites')->where('id',$invite)->whereNull('used_at')->whereNull('revoked_at')
+            ->update(['revoked_at'=>now(),'updated_at'=>now()]);
+        return back()->with('ok','邀请已撤销');
+    }
+
+    public function account(Request $request,int $account)
+    {
+        $v=$request->validate(['group_id'=>'nullable|integer|exists:account_groups,id','enabled'=>'required|boolean']);
+        DB::transaction(static function()use($account,$v){
+            $old=DB::table('accounts')->where('id',$account)->lockForUpdate()->first()??abort(404);
+            $group=$v['group_id']??null;
+            $changed=(int)$group!==(int)$old->group_id;
+            $update=['group_id'=>$group,'enabled'=>(bool)$v['enabled'],'updated_at'=>now()];
+            if($changed){
+                foreach(['text','image'] as $kind)
+                    $update[$kind.'_source']=$group&&\App\Services\ScopedSettings::groupReady((int)$group,$kind)?'group':'personal';
+            }
+            if($changed||(bool)$old->enabled!==(bool)$v['enabled'])
+                $update['session_version']=(int)$old->session_version+1;
+            DB::table('accounts')->where('id',$account)->update($update);
+        });
+        return back()->with('ok','账号已保存');
+    }
+}

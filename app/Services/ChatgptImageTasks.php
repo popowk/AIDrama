@@ -20,9 +20,7 @@ class ChatgptImageTasks
     public function config():array
     {
         if($this->connection!==null)return $this->connection;
-        $settings=DB::table('settings')->whereIn('key',[
-            'ai.image.api_base','ai.image.api_key','ai.image.model',
-        ])->pluck('value','key');
+        $settings=ScopedSettings::models();
         $base=rtrim(trim((string)($settings['ai.image.api_base']??'')),'/');
         $model=trim((string)($settings['ai.image.model']??''));
         $encrypted=(string)($settings['ai.image.api_key']??'');

@@ -292,7 +292,7 @@ final class ProjectBackup
             if(count($entries)!==count($data['images'])+1)self::fail('备份存在未声明文件。');
 
             return DB::transaction(static function()use($zip,$data,$project,$current,$history,$sourceId,$allShots,$allAssets,$missing,&$written){
-                $id=DB::table('projects')->insertGetId($project+['status'=>$current['shots']?'ready':'draft','created_at'=>now(),'updated_at'=>now()]);
+                $id=DB::table('projects')->insertGetId($project+['account_id'=>AccountContext::id(),'status'=>$current['shots']?'ready':'draft','created_at'=>now(),'updated_at'=>now()]);
                 $storage=Storage::disk('local');$images=[];
                 foreach($data['images'] as $name=>$meta){
                     $bytes=$zip->getFromName($name,self::MAX_IMAGE+1);

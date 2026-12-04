@@ -20,7 +20,7 @@ class StudioController
     use Concerns\ManagesProjectStorage;
 
     public function index() {
-        $projects=DB::table('projects')->orderByDesc('updated_at')->paginate(20);
+        $projects=\App\Services\AccountContext::projects()->orderByDesc('updated_at')->paginate(20);
         $stylePresets=CreativeLibrary::styles();
         return view('dashboard',compact('projects','stylePresets'));
     }
@@ -47,6 +47,7 @@ class StudioController
                 'style'=>'选择自定义风格时，请填写画风名称。',
             ]);
         $id=DB::table('projects')->insertGetId([
+            'account_id'=>\App\Services\AccountContext::id(),
             'name'=>$v['name'],'script'=>$v['script']??'','style'=>$style,
             'input_kind'=>$kind,'storyboard_source'=>$v['storyboard_source']??null,
             'storyboard_dirty'=>$kind==='storyboard',
@@ -71,7 +72,7 @@ class StudioController
         }
     }
     private function project(int $id): object {
-        return DB::table('projects')->where('id',$id)->first() ?? abort(404);
+        return \App\Services\AccountContext::projects()->where('id',$id)->first() ?? abort(404);
     }
     public function show(int $id) {
         $project=$this->project($id);

@@ -11,7 +11,7 @@ class ScriptExpansionEngine
 {
     private function setting(string $key): ?string
     {
-        return DB::table('settings')->where('key',$key)->value('value');
+        return ScopedSettings::model($key);
     }
 
     public function expand(string $storyboard,string $style,int $limit,string $ratio='landscape',string $preset='custom',mixed $skills=null): array

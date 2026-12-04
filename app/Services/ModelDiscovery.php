@@ -21,10 +21,7 @@ final class ModelDiscovery
         $endpoint=ModelEndpoint::parse($base);
         $base=$endpoint['base'];
 
-        $saved=DB::table('settings')->whereIn('key',[
-            'ai.'.$kind.'.api_base','ai.'.$kind.'.api_key',
-            'ai.api_base','ai.api_key',
-        ])->pluck('value','key');
+        $saved=ScopedSettings::models(true);
         $storedBase=(string)($saved['ai.'.$kind.'.api_base']??'');
         if($kind==='text'&&$storedBase==='')$storedBase=(string)($saved['ai.api_base']??'');
         $key=trim((string)$suppliedKey);

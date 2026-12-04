@@ -5,6 +5,11 @@
 
 <div class="model-settings-grid">
 <section class="panel settings-panel"><h2>文本模型</h2>
+@if($account??null)
+<div class="model-source-row" data-model-source><strong data-current-source>{{ $account->text_source==='group'?'分组模型':'个人模型' }}</strong><span class="muted" data-effective-model>{{ $effectiveModels['ai.text.model']??'未配置' }}</span>
+@if($groupTextReady)<form method="post" action="{{ route('settings.source') }}">@csrf<input type="hidden" name="kind" value="text"><input type="hidden" name="source" value="{{ $account->text_source==='group'?'personal':'group' }}"><button class="button outline" type="submit">{{ $account->text_source==='group'?'使用个人模型':'使用分组模型' }}</button></form>@endif</div>
+@if($account->text_source==='group')<details class="personal-model-editor"><summary>配置个人模型</summary>@endif
+@endif
 <form method="post" action="{{ route('settings.save') }}" class="form-stack" data-model-kind="text" data-inline-settings="model">@csrf
 <input type="hidden" name="kind" value="text">
 <label>API Base URL<input type="url" name="api_base" value="{{ old('kind')==='text'?old('api_base',$textApiBase):$textApiBase }}" required placeholder="https://api.example.com/v1"></label>
@@ -16,9 +21,14 @@
 <label class="model-show-all" hidden><input type="checkbox">显示全部模型</label>
 </div>
 <p class="model-discovery-state hint" role="status" aria-live="polite"></p>
-<button class="button primary wide" type="submit">保存文本模型</button></form></section>
+<button class="button primary wide" type="submit">{{ ($account??null)?'保存并使用个人模型':'保存文本模型' }}</button></form>@if(($account??null)&&$account->text_source==='group')</details>@endif</section>
 
 <section class="panel settings-panel"><h2>图片模型</h2>
+@if($account??null)
+<div class="model-source-row" data-model-source><strong data-current-source>{{ $account->image_source==='group'?'分组模型':'个人模型' }}</strong><span class="muted" data-effective-model>{{ $effectiveModels['ai.image.model']??'未配置' }}</span>
+@if($groupImageReady)<form method="post" action="{{ route('settings.source') }}">@csrf<input type="hidden" name="kind" value="image"><input type="hidden" name="source" value="{{ $account->image_source==='group'?'personal':'group' }}"><button class="button outline" type="submit">{{ $account->image_source==='group'?'使用个人模型':'使用分组模型' }}</button></form>@endif</div>
+@if($account->image_source==='group')<details class="personal-model-editor"><summary>配置个人模型</summary>@endif
+@endif
 <form method="post" action="{{ route('settings.save') }}" class="form-stack" data-model-kind="image" data-inline-settings="model">@csrf
 <input type="hidden" name="kind" value="image">
 <label>API Base URL<input type="url" name="api_base" value="{{ old('kind')==='image'?old('api_base',$imageApiBase):$imageApiBase }}" required placeholder="https://api.example.com/v1"></label>
@@ -34,7 +44,7 @@
 <option value="chatgpt2api_tasks" @selected($imageDelivery==='chatgpt2api_tasks')>chatgpt2api 3.x · 异步</option>
 <option value="openai_sync" @selected($imageDelivery==='openai_sync')>OpenAI 兼容 · 同步</option>
 </select></label>
-<button class="button primary wide" type="submit">保存图片模型</button></form></section>
+<button class="button primary wide" type="submit">{{ ($account??null)?'保存并使用个人模型':'保存图片模型' }}</button></form>@if(($account??null)&&$account->image_source==='group')</details>@endif</section>
 </div>
 
 <div class="section-heading space"><h2>提示词管理</h2></div>
@@ -203,6 +213,18 @@ document.addEventListener('submit',async event=>{
       if(field&&field.value.trim()){
         field.value='';
         field.placeholder='已加密保存，留空保留';
+      }
+      if(data.source==='personal'){
+        const panel=form.closest('.settings-panel');
+        const row=panel?.querySelector('[data-model-source]');
+        if(row){
+          row.querySelector('[data-current-source]').textContent='个人模型';
+          row.querySelector('[data-effective-model]').textContent=data.model||'未配置';
+          const source=row.querySelector('input[name="source"]');
+          if(source){source.value='group';row.querySelector('button[type="submit"]').textContent='使用分组模型';}
+        }
+        const wrapper=form.closest('.personal-model-editor');
+        if(wrapper){wrapper.before(form,feedback);wrapper.remove();}
       }
     }else if(kind==='reset'){
       const panel=form.closest('.prompt-settings-panel');
