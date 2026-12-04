@@ -3,7 +3,7 @@
 @section('content')
 <div class="headline"><div><a class="breadcrumb" href="{{ route('home') }}">← 返回项目</a><h1>{{ $project->name }}</h1></div><div class="button-row"><a class="button outline" href="{{ route('project.export',$project->id) }}">导出 JSON</a><a class="button outline" href="{{ route('project.backup',$project->id) }}">完整备份 ZIP</a></div></div>
 <div class="project-grid">
-<section class="panel" id="script-editor"><div class="section-heading"><h2>剧本</h2></div>
+<section class="panel" id="script-editor" aria-labelledby="script-heading"><div class="section-heading"><h2 id="script-heading">剧本</h2></div>
 <form method="post" id="project-save-form" action="{{ route('project.update',$project->id) }}" class="form-stack">@csrf
 <label>项目名称<input name="name" value="{{ $project->name }}" maxlength="191" required></label>
 <div class="inline-fields">
@@ -79,9 +79,9 @@
 </div>
 </div>
 </section>
-<section class="panel"><div class="section-heading"><h2>项目概览</h2></div>
+<section class="panel" aria-labelledby="assets-heading"><div class="section-heading"><h2>项目概览</h2></div>
 <div class="stats"><div><strong>{{ $shots->count() }}</strong><small>镜头数</small></div><div><strong>{{ $total }}s</strong><small>预计总时长</small></div><div><strong id="asset-active-count">{{ $assets->count() }}</strong><small>使用中的资产</small></div></div>
-<div class="section-heading space" id="assets-panel"><h2>资产清单</h2>
+<div class="section-heading space" id="assets-panel"><h2 id="assets-heading">资产清单</h2>
 <button class="button ghost" id="generate-all-assets-btn" type="button"
   onclick="generateAllAssets(this,{{ $project->id }})"
   @disabled($project->status==='generating'||!$assets->contains(fn($a)=>$a->source_kind==='generate'&&!$a->file_path&&$a->image_status!=='generating'))>批量生图</button>
@@ -90,7 +90,7 @@
 <details class="asset-cleanup">
 <summary class="small muted">存储清理</summary>
 
-<div class="button-row"><button class="button outline" type="button" id="scan-unused-images" onclick="cleanupProjectImages(false)">扫描无用图片</button><button class="button outline" type="button" id="apply-unused-images" onclick="cleanupProjectImages(true)" disabled>确认清理</button></div>
+<div class="button-row"><button class="button outline" type="button" id="scan-unused-images" onclick="cleanupProjectImages(false)">扫描未引用图片</button><button class="button outline" type="button" id="apply-unused-images" onclick="cleanupProjectImages(true)" disabled>确认清理</button></div>
 <p id="image-cleanup-status" class="hint" role="status" aria-live="polite"></p>
 </details>
 @if($allAssets->count())
@@ -118,7 +118,7 @@
 <div class="asset-info">
 <p>{{ $a->description }}</p>
 @if($a->voice_description)<p class="muted small">声音设定：{{ $a->voice_description }}</p>@endif
-<p class="muted small asset-status" id="asset-status-{{ $a->id }}">@if($a->file_path){{ $a->source_kind==='upload'?'已上传真实参考图':'AI 图片已生成' }}@elseif($a->source_kind==='upload')待客户上传原图@else{{ ['pending'=>'待生成','generating'=>'异步生成中，自动查询结果','error'=>'生成失败，可查看原因后重试'][$a->image_status]??$a->image_status }}@endif</p>
+<p class="muted small asset-status" role="status" aria-live="polite" id="asset-status-{{ $a->id }}">@if($a->image_status==='generating')生成中…@elseif($a->file_path){{ $a->source_kind==='upload'?'已上传真实参考图':'已生成' }}@elseif($a->source_kind==='upload')待客户上传原图@else{{ ['pending'=>'待生成','generating'=>'异步生成中，自动查询结果','error'=>'生成失败，可查看原因后重试'][$a->image_status]??$a->image_status }}@endif</p>
 @if($a->image_status==='error'&&$a->image_error)<p class="muted small">{{ $a->image_error }}</p>@endif
 <details class="asset-prompt-editor" @if(session('open_asset_prompt')===$a->id) open @endif>
 <summary>{{ ($a->prompt_override??false)?'生图提示词（自定义）':'生图提示词（模板）' }}</summary>
@@ -130,13 +130,7 @@
 <form method="post" action="{{ route('asset.prompt.reset',[$project->id,$a->id]) }}" class="asset-prompt-reset" data-inline-save="asset-prompt-reset">@csrf
 <button class="button ghost" type="submit" @disabled($a->image_status==='generating'||$project->status==='generating')>恢复模板</button></form>
 </details>
-@if($a->source_kind==='upload')
-<div class="asset-buttons">
-<form action="{{ route('asset.upload',[$project->id,$a->id]) }}" method="post" enctype="multipart/form-data" class="asset-upload" data-inline-save="asset-upload">@csrf
-<label class="small">客户真实素材（PNG/JPG/WebP，≤10MB）<input name="image" type="file" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp" required></label>
-<button class="button outline" type="submit">{{ $a->file_path?'替换真实素材':'上传真实素材' }}</button>
-</form></div>
-@endif
+
 </div>
 <div class="asset-preview">
 <div class="asset-preview-visual">
@@ -160,6 +154,13 @@
 @endif
 </div>
 <div class="asset-preview-controls">
+@if($a->source_kind==='upload')
+<div class="asset-buttons">
+<form action="{{ route('asset.upload',[$project->id,$a->id]) }}" method="post" enctype="multipart/form-data" class="asset-upload" data-inline-save="asset-upload">@csrf
+<label class="small">真实素材（PNG/JPG/WebP，≤10 MB）<input name="image" type="file" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp" required></label>
+<button class="button outline" type="submit">{{ $a->file_path?'替换真实素材':'上传真实素材' }}</button>
+</form></div>
+@endif
 <form method="post" action="{{ route('asset.frameRatio',[$project->id,$a->id]) }}" class="asset-ratio-form" data-inline-save="asset-ratio">
 @csrf
 <label class="small">图片画幅
@@ -201,7 +202,7 @@
         <a id="asset-lightbox-download" class="button outline" href="#">↓ 下载原图（资产名称）</a>
     </div>
 </dialog>
-<section class="panel shots-panel"><div class="section-heading"><h2>分镜表</h2></div>
+<section class="panel shots-panel" aria-labelledby="shots-heading"><div class="section-heading"><h2 id="shots-heading">分镜表</h2></div>
 @if($shots->count())
 @foreach($shots as $shot)
 <article class="shot-card" id="shot-{{ $shot->id }}"><div class="shot-head"><span class="num">{{ str_pad($shot->sequence,2,'0',STR_PAD_LEFT) }}</span><strong>{{ $shot->title }}</strong><span class="chip">{{ $shot->duration_seconds }} 秒</span></div>
@@ -213,11 +214,11 @@
 </form>
 <div class="shot-reference-list" id="shot-reference-{{ $shot->id }}">
 <div class="shot-reference-toolbar">
-<strong class="small">参考资产</strong>
+<strong class="small" id="reference-heading-{{ $shot->id }}">参考资产</strong>
 <span class="shot-selection-mode muted small">{{ ($shotSelections[(string)$shot->id]['mode']??'auto')==='manual'?'手动选择':(($shotSelections[(string)$shot->id]['mode']??'auto')==='ai'?'AI 已识别':'自动匹配') }}</span>
 <button class="button outline" type="button" onclick="recognizeShotAssets({{ $shot->id }},{{ $project->id }},this)" @disabled($project->status==='generating')>AI 识别</button>
 </div>
-<form class="shot-assets-form" data-shot-id="{{ $shot->id }}" data-save-url="{{ route('shot.assets.save',[$project->id,$shot->id]) }}" method="post">
+<form class="shot-assets-form" aria-labelledby="reference-heading-{{ $shot->id }}" data-shot-id="{{ $shot->id }}" data-save-url="{{ route('shot.assets.save',[$project->id,$shot->id]) }}" method="post">
 @csrf
 <div class="shot-reference-items">
 @forelse($allAssets as $asset)
@@ -679,7 +680,7 @@ document.addEventListener('change',async event=>{
    const mode=form.closest('.shot-reference-list')?.querySelector('.shot-selection-mode');
    if(mode)mode.textContent='手动选择';
    markPromptStale(shotId);
-   showShotAssetStatus(form,'✓ 已保存 '+saved.size+' 项参考资产；生成提示词时使用当前选择。');
+   showShotAssetStatus(form,'已选 '+saved.size+' 项 · 已保存');
  }catch(error){
    const previousIds=new Set(previous.map(Number));
    fields.forEach(field=>field.checked=previousIds.has(Number(field.value)));
@@ -878,7 +879,7 @@ function updateAssetPreview(id,result){
   if(upload)upload.textContent='替换真实素材';
   card.dataset.pending='0';
   const status=card.querySelector('.asset-status');
-  if(status)status.textContent=shell.dataset.sourceKind==='upload'?'已上传真实参考图':'AI 图片已生成';
+  if(status)status.textContent=shell.dataset.sourceKind==='upload'?'已上传真实参考图':'已生成';
 }
 
 document.addEventListener('submit',async event=>{
@@ -914,7 +915,7 @@ document.addEventListener('submit',async event=>{
       }
       const summary=shell?.querySelector('.asset-prompt-editor summary');
       if(summary)summary.textContent=result.prompt_override
-        ?'编辑手动生图提示词（单资产覆盖中）':'查看 / 编辑生图提示词（使用类别模板）';
+        ?'生图提示词（自定义）':'生图提示词（模板）';
     }else if(kind==='asset-ratio'){
       if(ratioField)ratioField.dataset.savedValue=String(result.frame_ratio??ratioField.value);
       const field=shell?.querySelector('.asset-prompt-form textarea');
@@ -1052,7 +1053,7 @@ async function cleanupProjectImages(apply){
  const output=document.getElementById('image-cleanup-status');
  if(cleanupRunning)return;
  if(apply&&(!cleanupScan||!cleanupScan.files))return;
- if(apply&&!confirm('确认清理本项目符合条件的无引用旧图片？执行前将重新核对当前资产与历史版本，最多清理 200 张。此操作不可撤销。'))return;
+ if(apply&&!confirm('清理超过 30 天且当前资产及所有历史版本均未引用的原图？每次最多 200 张，不可撤销。'))return;
  cleanupRunning=true;scan.disabled=true;remove.disabled=true;
  output.textContent=apply?'正在重新核对引用并清理…':'正在扫描…';
  try{
@@ -1069,7 +1070,7 @@ async function cleanupProjectImages(apply){
    output.textContent='已清理 '+result.deleted+' 张（'+mb(result.deleted_bytes)+'）'+(result.failed?'，跳过或失败 '+result.failed+' 张':'')+'。'+(result.limited?'仍可能有其他符合条件的图片，可再次扫描。':'');
   }else{
    cleanupScan=result;
-   output.textContent='发现 '+result.files+' 张可清理图片（'+mb(result.bytes)+'）。'+(result.limited?'本次仅显示前 200 张。':'');
+   output.textContent='可清理 '+result.files+' 张超过 '+result.retention_days+' 天的未引用图片（'+mb(result.bytes)+'）。'+(result.limited?'本次仅显示前 200 张。':'');
   }
  }catch(e){cleanupScan=null;output.textContent='操作失败：'+e.message;}
  finally{cleanupRunning=false;scan.disabled=false;remove.disabled=!cleanupScan?.files;}
