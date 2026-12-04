@@ -35,6 +35,9 @@ return new class extends Migration {
             $t->foreign('group_id')->references('id')->on('account_groups')->cascadeOnDelete();
             $t->foreign('used_by')->references('id')->on('accounts')->nullOnDelete();
         });
+        if(!Schema::hasColumn('assets','image_config_fingerprint'))Schema::table('assets',function(Blueprint $t){
+            $t->char('image_config_fingerprint',64)->nullable();
+        });
         // NULL means the existing installation administrator owns the project.
         // No existing project, password, key or media path is rewritten.
         if(!Schema::hasColumn('projects','account_id'))Schema::table('projects',function(Blueprint $t){
