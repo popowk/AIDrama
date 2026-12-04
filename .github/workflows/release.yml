@@ -109,6 +109,11 @@ jobs:
           set -euo pipefail
           BASE="$(tr -d '\r\n' < VERSION)"
           VERSION="${BASE%.*}.$GITHUB_RUN_NUMBER"
+          # A historical rerun must not recreate a deleted old release.
+          CURRENT="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
+          if [[ "$CURRENT" != "$VERSION" && "$(printf '%s\n' "$CURRENT" "$VERSION" | sort -V | tail -n 1)" == "$CURRENT" ]]; then
+            echo "A newer version is already published; skipping old build"; exit 0
+          fi
           if gh release view "$VERSION" >/dev/null 2>&1; then exit 0; fi
           BUNDLE="$RUNNER_TEMP/bundle"
           mkdir -p "$BUNDLE/public" "$BUNDLE/bootstrap" "$BUNDLE/deploy" "$BUNDLE/releases/$VERSION"
@@ -164,13 +169,14 @@ jobs:
           PUBLISHED="$(jq -er '.published_at' <<<"$LATEST")"
           # Snapshot all pages before deletion, so shrinking pages cannot skip entries.
           OLD="$(gh api --paginate "$API?per_page=100" --jq '.[] | select(.draft == false and .published_at != null) | [.id,.published_at] | @tsv')"
-          while IFS=
-\t' read -r ID DATE; do
+          while read -r ID DATE; do
             [[ "$ID" =~ ^[0-9]+$ ]] || continue
-            [[ "$ID" != "$KEEP" && "$DATE" < "$PUBLISHED" ]] || continue
+            [[ "$ID" != "$KEEP" && ( "$DATE" < "$PUBLISHED" || "$DATE" == "$PUBLISHED" ) ]] || continue
             # Fail closed if the latest release changed during cleanup.
             [[ "$(gh api "$API/latest" --jq '.id')" == "$KEEP" ]] || { echo "Latest release changed; stopping cleanup"; exit 0; }
             gh api --method DELETE "$API/$ID" --silent
             echo "Removed old release ID $ID (Git tag retained)"
           done <<<"$OLD"
-          gh api --paginate "$API?per_page=100" --jq '.[] | select(.draft == false) | .tag_name'
+          REMAINING="$(gh api --paginate "$API?per_page=100" --jq '.[] | select(.draft == false) | .tag_name')"
+          printf '%s\n' "$REMAINING"
+          [[ "$REMAINING" == "$EXPECTED" ]]
