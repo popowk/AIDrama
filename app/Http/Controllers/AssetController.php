@@ -446,7 +446,7 @@ class AssetController
                         DB::table('assets')->where('id',$asset)->where('image_task_id',$taskId)
                             ->where('image_status','generating')->update([
                                 'image_status'=>'error','image_remote_status'=>'failed',
-                                'image_error'=>mb_substr((string)($remote['public_error']??'上游图片任务失败'),0,230),
+                                'image_error'=>\App\Services\AccountContext::id()!==null?'上游图片任务失败，请检查模型配置或联系管理员':mb_substr((string)($remote['public_error']??'上游图片任务失败'),0,230),
                                 'image_started_at'=>null,'updated_at'=>now(),
                             ]);
                     }else{
