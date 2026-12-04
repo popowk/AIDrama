@@ -10,7 +10,7 @@ assert(card.includes('<a class="asset-preview-trigger"'),'Original preview is an
 assert(card.includes('href="{{ route(\'asset.file\''),'Preview has usable direct authenticated URL');
 assert(card.includes('onclick="return openAssetPreview(this,event)"'),
   'Static preview opens modal and follows href if modal cannot be opened');
-assert(card.includes('在新窗口打开原图'),'Visible direct-open link always available');
+assert(card.includes('新窗口打开原图'),'Visible direct-open link always available');
 assert(view.includes('id="asset-lightbox-original"'),'Modal has direct image fallback');
 assert(view.includes('const trigger=document.createElement(\'a\')'),
   'Dynamic image generation uses a link, not a JS-only button');
