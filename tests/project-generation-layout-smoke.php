@@ -10,7 +10,7 @@ $markers=[
     'final_actions' => 'class="post-script-generation"',
     'regenerate' => 'id="generate-shots-btn"',
     'generation_state' => 'id="generation-state"',
-    'stats' => '<h2>02 / 统计概览</h2>',
+    'stats' => '<h2>项目概览</h2>',
 ];
 $positions=[];
 foreach($markers as $key=>$marker){
