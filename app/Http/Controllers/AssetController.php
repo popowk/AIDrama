@@ -17,7 +17,7 @@ class AssetController
 {
     private function find(int $projectId,int $assetId):array
     {
-        $project=DB::table('projects')->where('id',$projectId)->first();
+        $project=\App\Services\AccountContext::projects()->where('id',$projectId)->first();
         $asset=DB::table('assets')->where('id',$assetId)->where('project_id',$projectId)->first();
         if(!$project||!$asset)abort(404);
         return [$project,$asset];
