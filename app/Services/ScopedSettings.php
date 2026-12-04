@@ -28,6 +28,9 @@ final class ScopedSettings
     {
         $account=AccountContext::account();
         if(!$account)return DB::table('settings')->where('key','like','ai.%')->pluck('value','key')->all();
+        // Use one coherent profile per request, even when an admin edits a group concurrently.
+        if(!$personalOnly&&request()->attributes->has('aidrama.effective_models'))
+            return request()->attributes->get('aidrama.effective_models');
         $personal=self::personal()->where('key','like','ai.%')->pluck('value','key')->all();
         if($personalOnly)return $personal;
         $group=$account->group_id?DB::table('group_model_settings')->where('group_id',$account->group_id)->pluck('value','key')->all():[];
@@ -39,7 +42,15 @@ final class ScopedSettings
                 if(array_key_exists($key,$profile))$effective[$key]=$profile[$key];
             }
         }
+        request()->attributes->set('aidrama.effective_models',$effective);
         return $effective;
+    }
+
+    public static function imageFingerprint():string
+    {
+        $rows=self::models();$values=[];
+        foreach(['api_base','api_key','model','delivery'] as $field)$values[]=$rows['ai.image.'.$field]??null;
+        return hash('sha256',json_encode($values,JSON_THROW_ON_ERROR));
     }
 
     public static function model(string $key):?string
