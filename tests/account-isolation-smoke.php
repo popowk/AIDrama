@@ -139,6 +139,27 @@ try{
     }
     expectHttp(403,fn()=>invokeAccount(accountRequest('/updates','GET',[],sessionFor($member)+['aidrama.admin'=>true]),
         fn($r)=>(new RequireAdmin())->handle($r,fn()=>response('unexpected'))));
+    // A changed provider must not cause a pending task to be re-submitted
+    // against a different group's endpoint or key.
+    $pending=DB::table('assets')->insertGetId([
+        'project_id'=>$shared,'type'=>'scene','name'=>'Remote task','source_kind'=>'generate',
+        'image_status'=>'generating','image_task_id'=>'aidrama-'.bin2hex(random_bytes(16)),
+        'image_config_fingerprint'=>str_repeat('a',64),'image_remote_status'=>'submitting',
+        'image_started_at'=>now(),'created_at'=>now(),'updated_at'=>now(),
+    ]);
+    $r=accountRequest('/projects/'.$shared.'/assets/'.$pending.'/status','GET',[],sessionFor($member));
+    invokeAccount($r,static function()use($shared,$pending){
+        $res=(new \App\Http\Controllers\AssetController())->status($shared,$pending);
+        $data=$res->getData(true);
+        checkAccounts($data['status']==='error'&&str_contains($data['error'],'模型配置已改变'),'changed model profile blocks remote task request');
+        checkAccounts(DB::table('assets')->where('id',$pending)->value('image_task_id')!==null,'old task ID retained');
+        Http::assertNothingSent();
+        return $res;
+    });
+    // Same-group membership grants only model access, never project access.
+    DB::table('accounts')->where('id',$public)->update(['group_id'=>$group,'text_source'=>'group']);
+    expectHttp(404,fn()=>invokeAccount(accountRequest('/projects/'.$shared,'GET',[],sessionFor($public)),fn()=>response('unexpected')));
+    DB::table('accounts')->where('id',$public)->update(['group_id'=>null,'text_source'=>'personal']);
     $r=accountRequest('/','GET',[],['aidrama.admin'=>true]);
     invokeAccount($r,static function()use($legacy){
         checkAccounts(AccountContext::admin()&&AccountContext::projects()->where('id',$legacy)->exists(),'legacy admin still authenticated and owns old projects');
