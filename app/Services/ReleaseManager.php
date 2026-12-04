@@ -52,26 +52,15 @@ class ReleaseManager
         throw new RuntimeException('没有可用的完整程序版本，请重新解压正式安装包');
     }
 
-    private function pruneReleases(string $root,string $active,string $previous): void
+    private function cleanup(string $root,string $active,?string $previous=null):string
     {
-        $parent=realpath($root.'/releases');
-        if(!$parent)return;
-        foreach(glob($root.'/releases/v*',GLOB_ONLYDIR)?:[] as $entry) {
-            $tag=basename($entry);
-            if($tag===$active||$tag===$previous||!$this->validVersion($root,$tag))
-                continue;
-            // Scope deletion to a verified old release directory. Never touch
-            // shared/, public/, staged downloads, symlinks, or arbitrary paths.
-            $iter=new \RecursiveIteratorIterator(
-                new \RecursiveDirectoryIterator($entry,\FilesystemIterator::SKIP_DOTS),
-                \RecursiveIteratorIterator::CHILD_FIRST
-            );
-            foreach($iter as $child) {
-                $path=$child->getPathname();
-                if($child->isDir()&&!$child->isLink())@rmdir($path);
-                else @unlink($path);
-            }
-            @rmdir($entry);
+        try{
+            $result=ReleaseCleanup::run($root,$active,$previous);
+            return '；清理旧版本 '.$result['releases'].' 个、临时文件 '.$result['temporary'].' 项'
+                .($result['failed']?'（部分目录不可写）':'');
+        }catch(\Throwable $e){
+            Log::warning('Old release cleanup skipped',['error'=>get_class($e)]);
+            return '；旧文件清理暂未完成';
         }
     }
 
@@ -248,6 +237,13 @@ class ReleaseManager
             fclose($lock);
             return $this->status();
         }
+        // Also honor the original CLI lock during rolling upgrades.
+        $legacyLock=@fopen($root.'/update.lock','c');
+        if(!$legacyLock||!flock($legacyLock,LOCK_EX|LOCK_NB)){
+            if($legacyLock)fclose($legacyLock);
+            flock($lock,LOCK_UN);fclose($lock);
+            return $this->status();
+        }
         $this->attemptId=$attemptId??bin2hex(random_bytes(16));
         ignore_user_abort(true);
         if(function_exists('set_time_limit'))@set_time_limit(360);
@@ -259,7 +255,7 @@ class ReleaseManager
             $tag=(string)$release['tag_name'];
             $newer=version_compare(substr($tag,1),substr($current,1),'>');
             if(!$newer && $this->pendingMigrations()===0)
-                return $this->finish($root,'done','已经是最新正式版本，数据库结构也已更新',$current);
+                return $this->finish($root,'done','已经是最新正式版本，数据库结构也已更新'.$this->cleanup($root,$current),$current);
             if(!$newer)$tag=$current;
             $assets=[];
             foreach(($release['assets']??[]) as $asset)
@@ -311,7 +307,7 @@ class ReleaseManager
             if($result!==0)throw new RuntimeException('数据库迁移失败，未切换当前程序版本');
 
             if(!$newer)
-                return $this->finish($root,'done','当前版本缺失的数据表已补齐，项目数据已保留',$current);
+                return $this->finish($root,'done','当前版本缺失的数据表已补齐，项目数据已保留'.$this->cleanup($root,$current),$current);
             // The new release must be able to build Laravel manifests even when
             // releases/ is read-only to the PHP-FPM user. Preflight private
             // per-release cache before switching the active marker.
@@ -349,13 +345,16 @@ class ReleaseManager
             $css=$root.'/public/app-css-'.bin2hex(random_bytes(4));
             if(copy($dir.'/public/app.css',$css))
                 if(!rename($css,$root.'/public/app.css'))@unlink($css);
-            // Keep only the active release and one rollback candidate.
-            // Cleanup is best effort and never blocks a successfully activated version.
-            try {$this->pruneReleases($root,$tag,$current);}
-            catch(\Throwable $cleanupError) {
-                \Illuminate\Support\Facades\Log::warning('Old release cleanup skipped',['error'=>get_class($cleanupError)]);
+            // Synchronize the stable CLI updater as well as the web dispatcher.
+            $updater=$dir.'/deploy/update.php';
+            if(is_file($updater)&&is_dir($root.'/deploy')){
+                $staged=$root.'/deploy/update.staged-'.bin2hex(random_bytes(4)).'.php';
+                if(@copy($updater,$staged)){
+                    @chmod($staged,0640);
+                    if(!@rename($staged,$root.'/deploy/update.php'))@unlink($staged);
+                }
             }
-            return $this->finish($root,'done','已更新到 '.$tag.'，保留上一版本用于回滚；更旧的发布目录已尝试清理',$tag);
+            return $this->finish($root,'done','已更新到 '.$tag.'，保留上一版本'.$this->cleanup($root,$tag,$current),$tag);
         } catch(\Throwable $e) {
             $incident=bin2hex(random_bytes(5));
             try {
@@ -377,6 +376,7 @@ class ReleaseManager
             $this->setState($root,'failed',$message,$tag);
             throw new RuntimeException($message,0,$e);
         } finally {
+            flock($legacyLock,LOCK_UN);fclose($legacyLock);
             flock($lock,LOCK_UN);
             fclose($lock);
         }
