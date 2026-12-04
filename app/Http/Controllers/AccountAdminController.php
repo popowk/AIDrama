@@ -24,7 +24,7 @@ final class AccountAdminController
         $query=DB::table('accounts')->leftJoin('account_groups','accounts.group_id','=','account_groups.id')
             ->select('accounts.id','accounts.username','accounts.group_id','accounts.enabled','accounts.created_at',
                 'accounts.text_source','accounts.image_source','account_groups.name as group_name');
-        if($search!=='')$query->where('accounts.username','like','%'.addcslashes($search,'%_\\').'%');
+        if($search!=='')$query->whereRaw("accounts.username LIKE ? ESCAPE '!'",['%'.strtr($search,['!'=>'!!','%'=>'!%','_'=>'!_']).'%']);
         if($filter==='none')$query->whereNull('accounts.group_id');
         elseif($filter!=='')$query->where('accounts.group_id',(int)$filter);
         if($status!=='')$query->where('accounts.enabled',$status==='enabled');
