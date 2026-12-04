@@ -35,7 +35,7 @@ trait ManagesStudioSettings
             'imageModel'=>$rows['ai.image.model']??'',
             'imageDelivery'=>$rows['ai.image.delivery']??'chatgpt2api_tasks',
             'imageHasKey'=>!empty($rows['ai.image.api_key']??null),
-            'prompts'=>$prompts,'account'=>$account,'effectiveModels'=>ScopedSettings::models(),
+            'prompts'=>$prompts,'account'=>$account,'effectiveModels'=>array_filter(ScopedSettings::models(),static fn($key)=>!str_ends_with($key,'.api_key'),ARRAY_FILTER_USE_KEY),
             'groupTextReady'=>ScopedSettings::groupReady($account?->group_id,'text'),
             'groupImageReady'=>ScopedSettings::groupReady($account?->group_id,'image'),
         ]);
