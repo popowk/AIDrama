@@ -53,4 +53,21 @@ for(const name of ['updates','admin-copy','admin-groups']){
         new vm.Script(match[1].replace(/@json\(route\('[^']+'\)\)/g,'"/mock-route"'),{filename:name+'.js'});
 }
 
+
+const css=fs.readFileSync('public/app.css','utf8');
+for(const [token,value] of [['height','2.625rem'],['font-size','.875rem'],['radius','9px']]){
+    assert.equal((css.match(new RegExp('--select-'+token+':','g'))||[]).length,1,'one shared select '+token+' token');
+    assert(css.includes('--select-'+token+':'+value));
+}
+const selectRule=css.match(/(?:^|[}])select\{([^}]+)\}/m)?.[1];
+assert(selectRule,'standard select rule');
+for(const property of ['height:var(--select-height)','min-height:var(--select-height)','font-size:var(--select-font-size)','border-radius:var(--select-radius)','padding:0 12px'])
+    assert(selectRule.includes(property),'shared select '+property);
+for(const rule of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)){
+    const selector=rule[1].trim(),body=rule[2];
+    if(!/(?:\.theme-select\b|\.model-detected-list\b|\bselect\b)/.test(selector))continue;
+    if(selector==='select'||selector==='input,select,textarea')continue;
+    assert(!/(?:^|;)\s*(?:height|min-height|max-height|padding(?:-[\w-]+)?|font-size|font|line-height|border-radius)\s*:/.test(body),'No per-context select size overrides: '+selector);
+}
+
 console.log('Quiet UI preserves actions, accessible state, credentials flow, routes and critical warnings');
