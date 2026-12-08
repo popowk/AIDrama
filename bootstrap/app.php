@@ -56,6 +56,9 @@ $app=Application::configure(basePath: $release)
         // Validation redirects must never flash credentials or invite tokens
         // into the session's old form input.
         $exceptions->dontFlash(['current_password','password','password_confirmation','api_key','invite']);
+        $exceptions->report(function(\Throwable $e):void {
+            \App\Services\DiagnosticLog::record('application',bin2hex(random_bytes(6)),$e,['stage'=>'unhandled']);
+        });
     })
     ->create();
 
