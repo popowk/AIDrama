@@ -175,9 +175,22 @@ class ChatgptImageTasks
             $url=$this->trustedDownloadUrl((string)($item['url']??''));
             // The files endpoint serves public random file paths. Do not send
             // bearer tokens to file URLs, even on the same API host.
+            // stream=true selects the PHP stream handler, which cannot apply
+            // CURLOPT_RESOLVE (and Guzzle 8 rejects such mixed options).
+            // Keep cURL transport and bound the response as it is downloaded.
+            $buffer=\GuzzleHttp\Psr7\Utils::streamFor(fopen('php://temp/maxmemory:2097152','w+b'));
+            $written=0;
+            $sink=\GuzzleHttp\Psr7\FnStream::decorate($buffer,[
+                'write'=>static function(string $chunk)use($buffer,&$written):int{
+                    if($written+strlen($chunk)>20*1024*1024)
+                        throw new RuntimeException('图片结果超过 20MB，拒绝保存');
+                    $count=$buffer->write($chunk);$written+=$count;
+                    return $count;
+                },
+            ]);
             $response=Http::accept('image/png,image/jpeg,image/webp')
                 ->withoutRedirecting()->connectTimeout(8)->timeout(26)
-                ->withOptions(array_merge($this->config()['transport'],['stream'=>true]))->get($url);
+                ->withOptions(array_merge($this->config()['transport'],['stream'=>false,'sink'=>$sink]))->get($url);
             $this->error($response,'下载生成图片');
             $body=$response->toPsrResponse()->getBody();
             $bytes='';
