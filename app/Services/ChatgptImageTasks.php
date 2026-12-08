@@ -193,6 +193,8 @@ class ChatgptImageTasks
                 ->withOptions(array_merge($this->config()['transport'],['stream'=>false,'sink'=>$sink]))->get($url);
             $this->error($response,'下载生成图片');
             $body=$response->toPsrResponse()->getBody();
+            // A seekable sink may be returned at EOF after a completed transfer.
+            if($body->isSeekable())$body->rewind();
             $bytes='';
             while(!$body->eof()) {
                 $bytes.=$body->read(65536);
