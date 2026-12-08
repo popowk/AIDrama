@@ -357,6 +357,7 @@ class ReleaseManager
             return $this->finish($root,'done','已更新到 '.$tag.'，保留上一版本'.$this->cleanup($root,$tag,$current),$tag);
         } catch(\Throwable $e) {
             $incident=bin2hex(random_bytes(5));
+            DiagnosticLog::record('system_update',$incident,$e,['stage'=>'apply']);
             try {
                 Log::error('AIDrama system update failed',[
                     'incident'=>$incident,
