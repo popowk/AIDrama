@@ -55,7 +55,10 @@ final class ModelEndpoint
             throw new RuntimeException('当前 PHP 运行环境缺少可用的 cURL 扩展，请检查网站 PHP-FPM 配置');
         // Literal addresses need no DNS lookup. For names, reject any
         // non-public answer and pin the validated resolution for the request.
-        if($endpoint['ip']!==null)return ['verify'=>true,'proxy'=>'','curl'=>[CURLOPT_PROXY=>'']];
+        // Guzzle 8 rejects raw CURLOPT_PROXY even when it agrees with the
+        // first-class proxy option. An explicit empty proxy disables environment
+        // proxies without interfering with DNS pinning or certificate checks.
+        if($endpoint['ip']!==null)return ['verify'=>true,'proxy'=>''];
         $records=@dns_get_record($endpoint['host'],DNS_A|DNS_AAAA);
         if(!is_array($records)||!$records)
             throw new RuntimeException('API 域名 DNS 解析失败，请检查域名及服务器网络');
@@ -78,7 +81,6 @@ final class ModelEndpoint
         $address=($version['version_number']??0)>=0x073b00
             ?implode(',',array_slice($addresses,0,8)):$addresses[0];
         return ['verify'=>true,'proxy'=>'','curl'=>[
-            CURLOPT_PROXY=>'',
             CURLOPT_RESOLVE=>[$endpoint['host'].':'.$endpoint['port'].':'.$address],
         ]];
     }
