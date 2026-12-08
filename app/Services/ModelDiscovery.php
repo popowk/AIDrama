@@ -49,7 +49,7 @@ final class ModelDiscovery
         catch(\Throwable $e){
             throw new RuntimeException(self::componentIssue($e,$kind,'transport'));
         }
-        $all=[];$used=null;$issues=[];
+        $all=[];$used=null;$issues=[];$lastStatus=0;
         $deadline=microtime(true)+30;
         foreach(ModelDiscoveryRoutes::plans($endpoint,$kind) as $plan){
             $remaining=(int)ceil($deadline-microtime(true));
@@ -60,7 +60,7 @@ final class ModelDiscovery
                     ->connectTimeout(min(6,$remaining))->timeout(min(10,$remaining))
                     ->withOptions($transport)->get($plan['url']);
             }catch(\Illuminate\Http\Client\ConnectionException $e){
-                $issues[]=self::connectionIssue($e);
+                $issues[]=self::componentIssue($e,$kind,$plan['protocol']);
                 // Alternate URL paths cannot repair a failed connection to the
                 // exact same origin. Never disable TLS or retry on another host.
                 break;
@@ -68,7 +68,7 @@ final class ModelDiscovery
                 $issues[]=self::componentIssue($e,$kind,$plan['protocol']);
                 break;
             }
-            $status=$response->status();
+            $status=$response->status();$lastStatus=$status;
             $route=(string)parse_url($plan['url'],PHP_URL_PATH);
             if(!$response->successful()){
                 $issues[]=$route.'：HTTP '.$status;
@@ -86,8 +86,15 @@ final class ModelDiscovery
             if($all!==[]){$used=$plan;break;}
             $issues[]=$route.'：未返回可识别的模型列表';
         }
-        if(!$used)
-            throw new RuntimeException('模型列表检测未成功（'.implode('；',array_unique($issues)).'）。请核对服务商的 Base URL、密钥及模型列表权限');
+        if(!$used){
+            $details=implode('；',array_unique($issues));
+            if(!str_contains($details,'诊断编号')){
+                $incident=bin2hex(random_bytes(6));
+                DiagnosticLog::record('model_discovery',$incident,null,['kind'=>$kind,'stage'=>'response','http_status'=>$lastStatus]);
+                $details.='；诊断编号 '.$incident;
+            }
+            throw new RuntimeException('模型列表检测未成功（'.$details.'）。请核对服务商的 Base URL、密钥及模型列表权限');
+        }
         $imageName=static fn(string $id):bool=>(bool)preg_match(
             '/gpt[-_.]?image|dall[-_.]?e|image|imagen|flux|seedream|ideogram|qwen[-_.]?image/i',$id
         );
@@ -111,6 +118,7 @@ final class ModelDiscovery
     {
         $code=self::curlCode($error);
         $id=bin2hex(random_bytes(6));
+        DiagnosticLog::record('model_discovery',$id,$error,['kind'=>$kind,'stage'=>$stage,'curl_errno'=>$code]);
         // No URLs, headers, exception messages, request bodies or credentials.
         Log::warning('Model discovery request component failed',[
             'incident'=>$id,'kind'=>$kind,'stage'=>$stage,
