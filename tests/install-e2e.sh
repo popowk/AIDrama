@@ -233,6 +233,10 @@ grep -q '新建分组' "$RUNNER_TEMP/admin-groups.html"
 curl -fsS -b "$COOKIE" "$BASE_URL/admin/system" > "$RUNNER_TEMP/admin-system.html"
 grep -q 'id="check-update"' "$RUNNER_TEMP/admin-system.html"
 grep -q 'data-library="styles"' "$RUNNER_TEMP/admin-system.html"
+grep -q '错误日志' "$RUNNER_TEMP/admin-system.html"
+curl -fsS -b "$COOKIE" "$BASE_URL/admin/logs" > "$RUNNER_TEMP/admin-logs.html"
+grep -q '搜索错误日志' "$RUNNER_TEMP/admin-logs.html"
+grep -q '清空日志' "$RUNNER_TEMP/admin-logs.html"
 curl -fsS -b "$COOKIE" "$BASE_URL/accounts" >/dev/null
 test "$(curl -sS -o /dev/null -w '%{http_code}' "$BASE_URL/register")" = "403"
 curl -fsS -b "$COOKIE" --data-urlencode "_token=$ADMIN_CSRF" --data-urlencode 'open=1' "$BASE_URL/accounts/registration" > /dev/null
@@ -251,7 +255,7 @@ test "$(curl -sS -b "$USER_COOKIE" -o /dev/null -w '%{http_code}' "$PROJECT_URL"
 test "$(curl -sS -b "$USER_COOKIE" -o /dev/null -w '%{http_code}' "$BASE_URL/projects/$PROJECT_ID/assets/$ASSET_ID/download")" = "404"
 test "$(curl -sS -b "$USER_COOKIE" -o /dev/null -w '%{http_code}' "$BASE_URL/updates")" = "403"
 test "$(curl -sS -b "$USER_COOKIE" -o /dev/null -w '%{http_code}' "$BASE_URL/accounts")" = "403"
-for SECTION in admin admin/groups admin/system; do
+for SECTION in admin admin/groups admin/system admin/logs; do
   test "$(curl -sS -b "$USER_COOKIE" -o /dev/null -w '%{http_code}' "$BASE_URL/$SECTION")" = "403"
 done
 if grep -q 'href="[^"]*/admin"' "$RUNNER_TEMP/user-dashboard.html"; then echo 'Ordinary user sees management navigation' >&2; exit 1; fi
