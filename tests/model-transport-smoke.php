@@ -42,5 +42,10 @@ foreach(['https://1.1.1.1/v1','https://api.openai.com/v1'] as $base){
     $client->get($base.'/models',$options);
     $client->post($base.'/chat/completions',$options+['json'=>['model'=>'ci-only','messages'=>[]]]);
 }
-verifyTransport($initialized===4,'GET and POST transport initialized for public IP and DNS-pinned domain');
+$sink=\GuzzleHttp\Psr7\Utils::streamFor(fopen('php://temp','w+b'));
+$client->get('https://api.openai.com/files/ci-image.png',ModelEndpoint::options(
+    ModelEndpoint::parse('https://api.openai.com/v1'))+[
+    'allow_redirects'=>false,'stream'=>false,'sink'=>$sink,'timeout'=>5,
+]);
+verifyTransport($initialized===5,'GET, POST and bounded download transport initialized');
 echo 'Real cURL handler initialization passed; Guzzle '.\Composer\InstalledVersions::getPrettyVersion('guzzlehttp/guzzle')."\n";
