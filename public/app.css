@@ -334,3 +334,7 @@ details[open]>summary .admin-edit-label:after{transform:rotate(225deg);margin-to
 }
 
 @media(max-width:760px){.admin-update-grid [data-label]:before{content:attr(data-label);display:block;font-size:12px;font-weight:400;color:var(--muted);margin-bottom:3px}}
+
+.admin-log-grid{display:grid;grid-template-columns:110px minmax(85px,1fr) minmax(110px,1fr) minmax(140px,2fr) 64px;align-items:center;gap:10px;overflow-wrap:anywhere}
+.admin-log-detail{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin-bottom:12px}.admin-log-detail div{display:flex;flex-direction:column;min-width:0}.admin-log-detail code{overflow-wrap:anywhere}.admin-log-detail+input{margin-bottom:8px}
+@media(max-width:760px){.admin-log-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.admin-log-grid .admin-edit-label{grid-column:2;justify-self:end}}
