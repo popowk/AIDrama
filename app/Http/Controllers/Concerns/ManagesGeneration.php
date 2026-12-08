@@ -182,6 +182,7 @@ trait ManagesGeneration
         // PHP processing continues if the browser refreshes while waiting.
         ignore_user_abort(true);
         if(function_exists('set_time_limit'))@set_time_limit(360);
+        $stage='model';
         try {
             if(($job->kind??'shots')==='expand') {
                 $expander ??= new ScriptExpansionEngine();
@@ -191,6 +192,7 @@ trait ManagesGeneration
                     (string)($job->request_ratio??'landscape'),
                     (string)($job->request_style_preset??'custom')
                 );
+                $stage='persist';
                 DB::transaction(function()use($id,$job,$segments){
                     $current=DB::table('generation_jobs')->where('id',$job->id)->lockForUpdate()->first();
                     if(!$current||$current->status!=='running')
@@ -216,6 +218,7 @@ trait ManagesGeneration
                 ->where('is_archived',false)->orderBy('id')->limit(60)
                 ->get(['id','type','name','description','voice_description']));
             $result=$engine->generate($job->request_script,$job->request_style,(int)$job->request_shot_limit);
+            $stage='persist';
             DB::transaction(function() use($id,$job,$result) {
                 $current=DB::table('generation_jobs')->where('id',$job->id)->lockForUpdate()->first();
                 if(!$current || $current->status!=='running')
@@ -297,7 +300,7 @@ trait ManagesGeneration
                         $asset['source_kind']=$old->source_kind==='upload'?'upload':($asset['source_kind']??'generate');
                         $asset['image_status']=$old->image_status;
                         foreach(['image_task_id','image_remote_status','image_started_at',
-                                 'image_poll_after','image_resume_attempted','image_error'] as $field)
+                                 'image_poll_after','image_resume_attempted','image_error','image_config_fingerprint'] as $field)
                             $asset[$field]=$old->$field;
                     }
                     DB::table('assets')->insert($asset+[
@@ -325,6 +328,7 @@ trait ManagesGeneration
                         'image_poll_after'=>$old->image_poll_after??null,
                         'image_resume_attempted'=>$old->image_resume_attempted??false,
                         'image_error'=>$old->image_error??null,
+                        'image_config_fingerprint'=>$old->image_config_fingerprint??null,
                         'created_at'=>now(),'updated_at'=>now(),
                     ]);
                 }
@@ -356,9 +360,47 @@ trait ManagesGeneration
             });
             return response()->json(['status'=>'done','shots'=>count($result['shots'])]);
         } catch(\Throwable $e) {
-            $safe=$e instanceof RuntimeException
-                ? mb_substr($e->getMessage(),0,250)
-                : '生成过程中发生服务器错误，请检查日志或稍后重试。';
+            $incident=bin2hex(random_bytes(6));
+            // Never send SQL, provider response bodies, URLs or headers to the browser.
+            $code=0;
+            for($cause=$e;$cause!==null;$cause=$cause->getPrevious()){
+                if(method_exists($cause,'getHandlerContext')){
+                    $context=$cause->getHandlerContext();
+                    if(!empty($context['errno'])){$code=(int)$context['errno'];break;}
+                }
+                if(preg_match('/cURL error (\d+)/i',$cause->getMessage(),$match)){
+                    $code=(int)$match[1];break;
+                }
+            }
+            if($e instanceof \Illuminate\Database\QueryException||$stage==='persist'&&$e instanceof \PDOException){
+                $safe='保存生成结果时数据库操作失败，原分镜和资产已保留。请检查数据库结构和服务器日志。';
+            }elseif($code||$e instanceof \Illuminate\Http\Client\ConnectionException){
+                $reason=match($code){
+                    5,6=>'DNS 解析失败',7=>'连接失败',28=>'连接或响应超时',
+                    35,51,58,60,77,83,90,91=>'TLS 握手或证书验证失败',
+                    52,55,56=>'远端连接中断',
+                    1,3,4,43,48,49=>'请求组件或 cURL 选项不兼容',
+                    default=>'网络连接失败',
+                };
+                $safe='模型请求失败：'.$reason.($code?'（cURL '.$code.'）':'').'。请检查接口及服务器网络。';
+            }elseif(get_class($e)===RuntimeException::class||$e instanceof \App\Services\ModelQuotaExceeded){
+                $safe=mb_substr($e->getMessage(),0,220);
+            }else{
+                $safe=$stage==='persist'?'保存生成结果时发生程序错误，原分镜和资产已保留。':
+                    '模型请求或响应处理发生程序异常，请检查模型配置及服务器日志。';
+            }
+            $safe.=' 诊断编号 '.$incident;
+            try{
+                Log::warning('Storyboard generation failed',[
+                    'incident'=>$incident,'project_id'=>$id,'job_id'=>$job->id,
+                    'kind'=>$job->kind??'shots','stage'=>$stage,'exception'=>get_class($e),
+                    'source'=>basename($e->getFile()).':'.$e->getLine(),'curl_errno'=>$code,
+                    'sql_state'=>$e instanceof \Illuminate\Database\QueryException?(string)$e->getCode():null,
+                    'php'=>PHP_VERSION,
+                ]);
+            }catch(\Throwable $loggingError){
+                error_log('[AIDrama] generation incident '.$incident.' '.get_class($e).' '.basename($e->getFile()).':'.$e->getLine());
+            }
             DB::transaction(function() use($id,$job,$safe) {
                 $changed=DB::table('generation_jobs')->where('id',$job->id)
                     ->where('status','running')->update([
@@ -369,7 +411,6 @@ trait ManagesGeneration
                     'status'=>'error','updated_at'=>now(),
                 ]);
             });
-            Log::warning('Storyboard generation failed',['project_id'=>$id,'exception'=>get_class($e)]);
             return response()->json(['status'=>'failed','error'=>$safe]);
         }
     }

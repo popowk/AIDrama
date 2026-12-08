@@ -70,7 +70,7 @@ class ScriptExpansionEngine
             $entry=$list[$i]??null;
             if(!is_array($entry)||(int)($entry['sequence']??0)!==$i+1)
                 throw new RuntimeException('AI 返回的镜头顺序异常，未覆盖原有剧本');
-            $expanded=trim((string)($entry['script']??''));
+            $expanded=ModelResponseText::read($entry['script']??'','扩写剧本');
             if($expanded==='')throw new RuntimeException('AI 返回了空镜头剧本，未覆盖原有剧本');
             $lines=['画面与动作：'.mb_substr($expanded,0,8000)];
             if($row['dialogue']!=='')$lines[]='原始台词/口播：'.$row['dialogue'];
