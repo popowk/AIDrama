@@ -390,6 +390,10 @@ trait ManagesGeneration
                     '模型请求或响应处理发生程序异常，请检查模型配置及服务器日志。';
             }
             $safe.=' 诊断编号 '.$incident;
+            \App\Services\DiagnosticLog::record('generation',$incident,$e,[
+                'project_id'=>$id,'job_id'=>$job->id,'kind'=>$job->kind??'shots','stage'=>$stage,'curl_errno'=>$code,
+                'sql_state'=>$e instanceof \Illuminate\Database\QueryException?(string)$e->getCode():'',
+            ]);
             try{
                 Log::warning('Storyboard generation failed',[
                     'incident'=>$incident,'project_id'=>$id,'job_id'=>$job->id,

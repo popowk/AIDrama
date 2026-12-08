@@ -162,10 +162,10 @@ class AssetController
         $reason=$e instanceof RuntimeException
             ?mb_substr($e->getMessage(),0,220)
             :'图片任务发生服务器错误，请检查日志';
+        \App\Services\DiagnosticLog::record('image',$incident,$e,['project_id'=>$id,'asset_id'=>$asset,'stage'=>'image_task']);
         Log::warning('Asset image task failed',[
             'incident'=>$incident,'project_id'=>$id,'asset_id'=>$asset,
             'exception'=>get_class($e),
-            'reason'=>$e instanceof RuntimeException?$reason:'internal_error',
             'source'=>basename($e->getFile()).':'.$e->getLine(),
         ]);
         return $reason.'（编号 '.$incident.'）';

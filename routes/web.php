@@ -48,6 +48,8 @@ Route::middleware(RequireAccount::class)->group(function() {
         Route::get('/admin',[AccountAdminController::class,'index'])->name('admin.index');
         Route::get('/admin/groups',[AccountAdminController::class,'groups'])->name('admin.groups');
         Route::get('/admin/system',[UpdateController::class,'index'])->name('admin.system');
+        Route::get('/admin/logs',[\App\Http\Controllers\DiagnosticController::class,'index'])->name('admin.logs');
+        Route::post('/admin/logs/clear',[\App\Http\Controllers\DiagnosticController::class,'clear'])->middleware('throttle:10,1,admin.logs.clear:')->name('admin.logs.clear');
         Route::get('/updates',[UpdateController::class,'index'])->name('updates.index');
         Route::get('/updates/check',[UpdateController::class,'check'])->middleware('throttle:12,1,updates.check:')->name('updates.check');
         Route::get('/updates/libraries/check',[UpdateController::class,'checkLibraries'])

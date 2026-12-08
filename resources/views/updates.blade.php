@@ -5,7 +5,7 @@
 <section class="panel admin-panel">
     <div class="section-heading">
         <h2>版本管理</h2>
-        <button class="button outline" type="button" id="check-update">检查更新</button>
+        <div class="button-row"><a class="button outline" href="{{ route('admin.logs') }}">错误日志</a><button class="button outline" type="button" id="check-update">检查更新</button></div>
     </div>
     <div class="admin-update-grid admin-table-head" aria-hidden="true">
         <span>项目</span><span>当前版本</span><span>最新版本</span><span>状态</span><span>操作</span>
