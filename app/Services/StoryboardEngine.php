@@ -112,7 +112,7 @@ class StoryboardEngine
         if (!is_array($data) || empty($data['shots']) || !is_array($data['shots'])) {
             throw new RuntimeException('AI 返回的 JSON 缺少 shots 分镜数组');
         }
-        $detected=$mode!=='auto'?$mode:(string)($data['script_mode']??'');
+        $detected=$mode!=='auto'?$mode:(is_string($data['script_mode']??null)?$data['script_mode']:'');
         if(!in_array($detected,['talking','mixed'],true))
             $detected=preg_match('/纯口播|面对镜头|口播稿|对镜头讲话/u',$script)&&
                 !preg_match('/画面文案|字幕展示|旁白|画外音|B-roll/u',$script)
@@ -138,19 +138,19 @@ class StoryboardEngine
         $result=[];
         foreach (array_slice($items,0,120) as $item) {
             if (!is_array($item)) continue;
-            $title=mb_substr(trim((string)($item['title']??'新镜头')),0,190);
-            $visual=trim((string)($item['visual']??''));
+            $title=mb_substr(ModelResponseText::read($item['title']??'新镜头','镜头标题'),0,190);
+            $visual=ModelResponseText::read($item['visual']??'','画面');
             if ($visual==='') continue;
-            $dialogue=trim((string)($item['dialogue']??''));
-            $pre=trim((string)($item['action_before']??''));
+            $dialogue=ModelResponseText::read($item['dialogue']??'','台词');
+            $pre=ModelResponseText::read($item['action_before']??'','动作');
             $short=$this->videoMode==='short';
-            $scene=mb_substr(trim((string)($item['scene']??'')),0,190);
-            $onScreen=$short?'':mb_substr(trim((string)($item['on_screen_text']??'')),0,5000);
+            $scene=mb_substr(ModelResponseText::read($item['scene']??'','场景'),0,190);
+            $onScreen=$short?'':mb_substr(ModelResponseText::read($item['on_screen_text']??'','画面文字'),0,5000);
             $delivery=ShotDelivery::normalize(
                 $item['delivery']??null,$dialogue,$visual,
                 $mode==='talking'?'on_camera':'voiceover'
             );
-            $estimated=max(3,min(300,(int)($item['estimated_seconds']??6)));
+            $estimated=max(3,min(300,(is_numeric($item['estimated_seconds']??null)?(int)$item['estimated_seconds']:6)));
             // For speaking shots reserve a little time for pre-dialogue movements.
             // 3.5 Chinese characters/sec is an editable planning estimate, not audio measurement.
             $maxChars=max(8,(int)floor(($limit-($pre!==''?3:($short?0:1)))*3.5));
@@ -161,11 +161,12 @@ class StoryboardEngine
                 $spoken=preg_replace('/(^|\R)[^\r\n：:]{1,25}[：:]/u','$1',$part);
                 $duration=$part!==''?max(3,(int)ceil(mb_strlen(preg_replace('/[\\s，。！？!?、；：:“”"‘’]/u','',$spoken))/3.5)+($partPre!==''?3:($short?0:1))):(int)ceil($estimated/count($parts));
                 $duration=min($limit,max(3,$duration));
-                $shotTitle=$title.(count($parts)>1?' · '.($i+1).'/'.count($parts):'');
+                $suffix=count($parts)>1?' · '.($i+1).'/'.count($parts):'';
+                $shotTitle=mb_substr($title,0,190-mb_strlen($suffix)).$suffix;
                 $result[]=[
                     'title'=>$shotTitle,'scene_key'=>$scene,
-                    'camera_key'=>mb_substr(trim((string)($item['camera_setup']??'')),0,90),
-                    'time_key'=>mb_substr(trim((string)($item['time_anchor']??'')),0,90),
+                    'camera_key'=>mb_substr(ModelResponseText::read($item['camera_setup']??'','景别'),0,90),
+                    'time_key'=>mb_substr(ModelResponseText::read($item['time_anchor']??'','时间'),0,90),
                     'characters'=>$item['characters']??[],
                     'cut_required'=>filter_var($item['cut_required']??false,FILTER_VALIDATE_BOOLEAN),
                     'asset_names'=>is_array($item['asset_names']??null)
@@ -281,18 +282,18 @@ class StoryboardEngine
         $result=[];$seen=[];
         foreach (array_slice($assets,0,100) as $asset) {
             if (!is_array($asset)) continue;
-            $type=(string)($asset['type']??'');
+            $type=(is_string($asset['type']??null)?$asset['type']:'');
             if (!in_array($type,['character','scene','prop'],true)) continue;
-            $name=mb_substr(trim((string)($asset['name']??'')),0,190);
+            $name=mb_substr(ModelResponseText::read($asset['name']??'','资产名称'),0,190);
             if ($name==='' || isset($seen[$type.'|'.$name])) continue;
             $seen[$type.'|'.$name]=true;
-            $desc=trim((string)($asset['description']??''));
-            $hint=(string)($asset['source_kind']??'');
+            $desc=ModelResponseText::read($asset['description']??'','资产描述');
+            $hint=(is_string($asset['source_kind']??null)?$asset['source_kind']:'');
             $source=AssetOrigin::needsUpload($type,$name,$desc,$hint)?'upload':'generate';
             $result[]=['type'=>$type,'name'=>$name,'description'=>$desc,
                 'source_kind'=>$source,'image_status'=>'pending','frame_ratio'=>'inherit',
                 'existing_asset_id'=>filter_var($asset['existing_asset_id']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]])?:null,
-                'voice_description'=>$type==='character'?(string)($asset['voice_description']??''):null,
+                'voice_description'=>$type==='character'?ModelResponseText::read($asset['voice_description']??'','声音描述'):null,
                 'prompt'=>"{$style}，".($type==='character'?'人物三视图：正面、左侧面、背面，白色背景，完整全身，角色一致性。':($type==='scene'?'环境概念图，广角建立镜头，无人物：':'道具设计图，清晰产品细节：')).$name.'。'.$desc];
         }
         return $result;
