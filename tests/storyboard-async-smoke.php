@@ -95,5 +95,51 @@ if($expandedResult['status']!=='done' || $expandedResult['kind']!=='expand'
     || $p->status!=='ready' || !str_contains($p->script,'先查看现场')
     || count(json_decode($p->script_segments,true))!==1)
     throw new RuntimeException('Storyboard expansion should preserve shots and update the script');
+
+// Real model-response normalization, using a fake transport (no paid call).
+use App\Services\ModelResponseText;
+use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\Http;
+$previous=DB::table('settings')->whereIn('key',['ai.text.api_base','ai.text.api_key','ai.text.model'])->get();
+try{
+    foreach(['api_base'=>'https://1.1.1.1/v1','api_key'=>Crypt::encryptString('ci-only-key'),'model'=>'ci-text'] as $field=>$value)
+        DB::table('settings')->updateOrInsert(['key'=>'ai.text.'.$field],['value'=>$value,'updated_at'=>now()]);
+    Http::fake(fn()=>Http::response(['choices'=>[['message'=>['content'=>json_encode([
+        'script_mode'=>'mixed',
+        'shots'=>[[
+            'title'=>'双人交流','visual'=>['两人站在大棚门口','互相交谈'],
+            'dialogue'=>[['speaker'=>'小张','text'=>'你好'],['speaker'=>'小李','content'=>'你好呀']],
+            'action_before'=>['打开门'],'delivery'=>'conversation','estimated_seconds'=>8,
+            'scene'=>'大棚','camera_setup'=>'中景','asset_names'=>['小张','小李'],
+        ]],
+        'assets'=>[['type'=>'character','name'=>'小张','description'=>['短发','蓝色外套'],'voice_description'=>['自然','清晰']]],
+    ],JSON_UNESCAPED_UNICODE)]]]],200));
+    $normalized=(new StoryboardEngine())->generate('小张和小李交流','写实',15);
+    if($normalized['shots'][0]['dialogue']!=="小张：你好\n小李：你好呀"||
+        $normalized['shots'][0]['visual']!=="两人站在大棚门口\n互相交谈"||
+        $normalized['assets'][0]['description']!=="短发\n蓝色外套")
+        throw new RuntimeException('Structured model response lost ordered text');
+    $blocked=false;
+    try{ModelResponseText::read(['unrecognized'=>['secret-test-value']],'台词');}
+    catch(RuntimeException $e){$blocked=str_contains($e->getMessage(),'台词')&&!str_contains($e->getMessage(),'secret-test-value');}
+    if(!$blocked)throw new RuntimeException('Unknown model structure must yield a safe field error');
+}finally{
+    DB::table('settings')->whereIn('key',['ai.text.api_base','ai.text.api_key','ai.text.model'])->delete();
+    foreach($previous as $row)DB::table('settings')->insert((array)$row);
+}
+DB::table('projects')->where('id',$id)->update(['status'=>'generating']);
+$diagnosticJob=$createJob($id);
+$broken=new class extends StoryboardEngine {
+    public function generate(string $script,string $style,int $limit):array {
+        throw new TypeError('private provider secret-test-value');
+    }
+};
+$diagnostic=$controller->runGeneration($id,$broken)->getData(true);
+if($diagnostic['status']!=='failed'||!str_contains($diagnostic['error'],'诊断编号')||
+    str_contains($diagnostic['error'],'secret-test-value')||
+    DB::table('generation_jobs')->where('id',$diagnosticJob)->value('status')!=='failed'||
+    DB::table('shots')->where('project_id',$id)->count()!==1)
+    throw new RuntimeException('Unexpected generation errors must be traceable and preserve previous results');
+
 DB::table('projects')->where('id',$id)->delete();
 echo "Database-backed generation success/error transitions and old-result preservation passed\n";
